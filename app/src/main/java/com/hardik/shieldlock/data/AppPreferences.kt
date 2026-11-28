@@ -32,7 +32,7 @@ data class AppSettings(
     val hapticEnabled: Boolean = true,
     val soundEffectsEnabled: Boolean = false,
     val reduceMotion: Boolean = false,
-    val systemSidebarEnabled: Boolean = true,
+    val systemSidebarEnabled: Boolean = false,
     val failures: Int = 0,
     val lockUntilMillis: Long = 0L,
     val recoverySalt: String = "",
@@ -63,7 +63,7 @@ class AppPreferences(context: Context) {
                 hapticEnabled = prefs[Keys.HAPTIC_ENABLED] ?: true,
                 soundEffectsEnabled = prefs[Keys.SOUND_EFFECTS_ENABLED] ?: false,
                 reduceMotion = prefs[Keys.REDUCE_MOTION] ?: false,
-                systemSidebarEnabled = prefs[Keys.SYSTEM_SIDEBAR_ENABLED] ?: true,
+                systemSidebarEnabled = prefs[Keys.SYSTEM_SIDEBAR_ENABLED] ?: false,
                 failures = prefs[Keys.FAILURES] ?: 0,
                 lockUntilMillis = prefs[Keys.LOCK_UNTIL] ?: 0L,
                 recoverySalt = CredentialVault.decrypt(prefs[Keys.RECOVERY_SALT] ?: ""),
@@ -121,7 +121,9 @@ class AppPreferences(context: Context) {
     suspend fun setHapticEnabled(value: Boolean) { store.edit { it[Keys.HAPTIC_ENABLED] = value } }
     suspend fun setSoundEffectsEnabled(value: Boolean) { store.edit { it[Keys.SOUND_EFFECTS_ENABLED] = value } }
     suspend fun setReduceMotion(value: Boolean) { store.edit { it[Keys.REDUCE_MOTION] = value } }
-    suspend fun setSystemSidebarEnabled(value: Boolean) { store.edit { it[Keys.SYSTEM_SIDEBAR_ENABLED] = value } }
+    suspend fun setSystemSidebarEnabled(value: Boolean) {
+        store.edit { it[Keys.SYSTEM_SIDEBAR_ENABLED] = value }
+    }
 
     suspend fun clearFailures() {
         store.edit { it[Keys.FAILURES] = 0; it[Keys.LOCK_UNTIL] = 0L }

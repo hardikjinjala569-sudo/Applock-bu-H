@@ -290,8 +290,12 @@ private fun ShieldLockRoot(preferences: AppPreferences) {
                                 }
                             },
                             onPause = {
-                                context.stopService(Intent(context, UsageMonitorService::class.java))
-                                scope.launch { preferences.setMonitoring(false) }
+                                scope.launch {
+                                    preferences.setMonitoring(false)
+                                    if (!preferences.settings.first().systemSidebarEnabled) {
+                                        context.stopService(Intent(context, UsageMonitorService::class.java))
+                                    }
+                                }
                             },
                             onUsage = { openUsageSettings(context) },
                             onOverlay = { openOverlaySettings(context) }
@@ -316,12 +320,49 @@ private fun ShieldLockRoot(preferences: AppPreferences) {
                         else -> SettingsScreen(
                             settings, permissions,
                             onTheme = { scope.launch { preferences.setTheme(it) } },
+                            onSystemSidebarEnabled = { enabled ->
+                                scope.launch {
+                                    if (enabled && !permissions.overlay) {
+                                        Toast.makeText(
+                                            context,
+                                            "Allow Display over other apps, then enable the sidebar again.",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                        openOverlaySettings(context)
+                                    } else if (enabled && Build.VERSION.SDK_INT >= 33 && !permissions.notifications) {
+                                        Toast.makeText(
+                                            context,
+                                            "Allow notifications for the ongoing sidebar service, then enable it again.",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } else {
+                                        preferences.setSystemSidebarEnabled(enabled)
+                                        if (enabled) {
+                                            runCatching {
+                                                ContextCompat.startForegroundService(
+                                                    context,
+                                                    Intent(context, UsageMonitorService::class.java)
+                                                )
+                                            }.onFailure {
+                                                preferences.setSystemSidebarEnabled(false)
+                                                Toast.makeText(
+                                                    context,
+                                                    "Could not start the system-wide sidebar service.",
+                                                    Toast.LENGTH_LONG
+                                                ).show()
+                                            }
+                                        } else if (!preferences.settings.first().monitoring) {
+                                            context.stopService(Intent(context, UsageMonitorService::class.java))
+                                        }
+                                    }
+                                }
+                            },
                             onBiometricEnabled = { scope.launch { preferences.setBiometricEnabled(it) } },
                             onGracePeriod = { scope.launch { preferences.setGracePeriodSeconds(it) } },
                             onHapticEnabled = { scope.launch { preferences.setHapticEnabled(it) } },
                             onSoundEffectsEnabled = { scope.launch { preferences.setSoundEffectsEnabled(it) } },
                             onReduceMotion = { scope.launch { preferences.setReduceMotion(it) } },
-                            onSystemSidebarEnabled = { scope.launch { preferences.setSystemSidebarEnabled(it) } },
                             onUsage = { openUsageSettings(context) },
                             onOverlay = { openOverlaySettings(context) },
                             onVerifyPrimary = { entered ->
@@ -674,14 +715,14 @@ private fun MultitaskingScreen(
         item {
             Card(shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Slide Bar / Sidebar", fontWeight = FontWeight.SemiBold)
+                    Text("System-wide Sidebar", fontWeight = FontWeight.SemiBold)
                     Text(
-                        "Open the ShieldLock side panel to jump to Home, Apps, Style, Tools or Settings. You can also swipe inward from the left edge.",
+                        "Enable System-wide Sidebar in Settings to show the edge handle above other apps. This button opens ShieldLock navigation only.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Button(onClick = onOpenSidebar, modifier = Modifier.fillMaxWidth()) {
-                        Text("Open Sidebar")
+                        Text("Open ShieldLock Menu")
                     }
                 }
             }
@@ -1396,12 +1437,12 @@ private fun SettingsScreen(
     settings: AppSettings,
     permissions: PermissionSnapshot,
     onTheme: (String) -> Unit,
+    onSystemSidebarEnabled: (Boolean) -> Unit,
     onBiometricEnabled: (Boolean) -> Unit,
     onGracePeriod: (Int) -> Unit,
     onHapticEnabled: (Boolean) -> Unit,
     onSoundEffectsEnabled: (Boolean) -> Unit,
     onReduceMotion: (Boolean) -> Unit,
-    onSystemSidebarEnabled: (Boolean) -> Unit,
     onUsage: () -> Unit,
     onOverlay: () -> Unit,
     onVerifyPrimary: suspend (String) -> Boolean,
@@ -1411,6 +1452,19 @@ private fun SettingsScreen(
 ) {
     Column(Modifier.fillMaxSize().padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text("System-wide controls", fontWeight = FontWeight.SemiBold)
+        SettingToggleRow(
+            "System-wide Sidebar",
+            "Show a movable edge handle over other apps. Tap it or swipe inward to open apps with Open, Split and Float actions.",
+            settings.systemSidebarEnabled,
+            onSystemSidebarEnabled
+        )
+        Text(
+            "Requires Display over other apps permission and the active ShieldLock foreground service.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Divider()
         Text("Appearance", fontWeight = FontWeight.SemiBold)
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f)) {
@@ -1449,7 +1503,6 @@ private fun SettingsScreen(
         SettingToggleRow("Haptic feedback", "Vibrate gently when using the lock screen.", settings.hapticEnabled, onHapticEnabled)
         SettingToggleRow("Sound effects", "Play a subtle system click when submitting unlock attempts.", settings.soundEffectsEnabled, onSoundEffectsEnabled)
         SettingToggleRow("Reduce motion", "Keep ShieldLock feedback minimal and avoid optional motion effects.", settings.reduceMotion, onReduceMotion)
-        SettingToggleRow("System-wide sidebar", "Show an edge handle over other apps while ShieldLock monitoring is active. Requires overlay access.", settings.systemSidebarEnabled, onSystemSidebarEnabled)
         Divider()
         Text("Permission diagnostics", fontWeight = FontWeight.SemiBold)
         PermissionRow("Usage Access", permissions.usageAccess, "Required for foreground detection", onUsage)

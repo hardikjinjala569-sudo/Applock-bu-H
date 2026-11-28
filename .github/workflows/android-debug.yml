@@ -1,0 +1,42 @@
+name: Android Debug APK
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-debug-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build, test and lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Make Gradle Wrapper executable
+        run: chmod +x ./gradlew
+      - name: Run unit tests, lint and build
+        run: ./gradlew --no-daemon clean testDebugUnitTest lint assembleDebug
+      - name: Verify debug APK exists
+        shell: bash
+        run: test -n "$(find app/build/outputs/apk/debug -maxdepth 1 -type f -name '*.apk' -print -quit)"
+      - name: Upload debug APK only
+        uses: actions/upload-artifact@v7
+        with:
+          name: shieldlock-debug-${{ github.run_number }}
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0

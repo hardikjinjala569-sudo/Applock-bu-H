@@ -87,9 +87,12 @@ class UsageMonitorService : Service() {
             serviceScope.launch {
                 preferences.setMonitoring(false)
                 overlay.hide()
-                stopSelf()
+                if (!preferences.settings.first().systemSidebarEnabled) {
+                    sidebar.hide()
+                    stopSelf()
+                }
             }
-            return START_NOT_STICKY
+            return START_STICKY
         }
         try {
             val notification = buildNotification()
@@ -99,35 +102,52 @@ class UsageMonitorService : Service() {
         } catch (_: Exception) {
             serviceScope.launch {
                 preferences.setMonitoring(false)
+                preferences.setSystemSidebarEnabled(false)
+                sidebar.hide()
                 stopSelf()
             }
             return START_NOT_STICKY
         }
         if (!monitorStarted) {
             monitorStarted = true
-            serviceScope.launch {
-                preferences.setMonitoring(true)
-                monitorLoop()
-            }
+            serviceScope.launch { monitorLoop() }
         }
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     private suspend fun monitorLoop() {
         val usageStats = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         while (currentCoroutineContext().isActive) {
             val settings = preferences.settings.first()
-            if (!settings.monitoring) {
+            if (!settings.monitoring && !settings.systemSidebarEnabled) {
+                overlay.hide()
+                sidebar.hide()
                 stopSelf()
                 break
             }
-            if (!hasUsageAccess() || !Settings.canDrawOverlays(this)) {
+            if (!Settings.canDrawOverlays(this)) {
+                overlay.hide()
+                sidebar.hide()
+                delay(2_000)
+                continue
+            }
+            if (settings.systemSidebarEnabled && overlay.showingPackage == null) {
+                sidebar.showHandle()
+            } else {
+                sidebar.hide()
+            }
+
+            // Usage Access is only needed for app-lock enforcement, not the global sidebar.
+            if (!settings.monitoring) {
+                overlay.hide()
+                delay(POLL_INTERVAL_MS)
+                continue
+            }
+            if (!hasUsageAccess()) {
                 overlay.hide()
                 delay(2_000)
                 continue
             }
-
-            if (settings.systemSidebarEnabled) sidebar.showHandle() else sidebar.hide()
 
             val topPackage = readForegroundPackage(usageStats)
             when {
@@ -159,11 +179,17 @@ class UsageMonitorService : Service() {
             } else {
                 overlay.hide()
             }
+            if (overlay.showingPackage != null) {
+                sidebar.hide()
+            } else if (settings.systemSidebarEnabled) {
+                sidebar.showHandle()
+            }
             delay(POLL_INTERVAL_MS)
         }
     }
 
     private fun showLock(packageName: String, settings: AppSettings) {
+        sidebar.hide()
         val label = runCatching {
             packageManager.getApplicationLabel(packageManager.getApplicationInfo(packageName, 0)).toString()
         }.getOrDefault("Selected app")
@@ -308,8 +334,8 @@ class UsageMonitorService : Service() {
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID)
             else Notification.Builder(this)
         return builder.setSmallIcon(android.R.drawable.ic_lock_lock)
-            .setContentTitle("ShieldLock is monitoring")
-            .setContentText("Tap to review status or pause monitoring.")
+            .setContentTitle("ShieldLock is active")
+            .setContentText("App protection or the system-wide sidebar is enabled.")
             .setContentIntent(openIntent)
             .setOngoing(true)
             .build()
@@ -317,6 +343,7 @@ class UsageMonitorService : Service() {
 
     override fun onDestroy() {
         overlay.hide()
+        sidebar.hide()
         runBlocking(Dispatchers.IO) { preferences.setMonitoring(false) }
         serviceScope.cancel()
         super.onDestroy()
