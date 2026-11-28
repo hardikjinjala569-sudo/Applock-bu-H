@@ -50,7 +50,7 @@ The app stores its configuration and protected-app selection on the device. Cred
 - App-lock enforcement depends on Usage Access, overlay access, service execution, and OEM background policies.
 - Android may restrict foreground activity launches and overlay behavior. The app uses its own overlay instead of trying to impersonate a system lock screen.
 - The pattern lock is a convenience credential and should not be treated as a replacement for the device's system authentication.
-- Physical-device and OEM-specific behavior must be verified on the target phone.
+- The pattern credential is currently entered by tapping a 3×3 node sequence, not by drawing a continuous path.\n- Biometric unlock, recovery codes, scheduled windows, custom wallpapers, advanced lock-screen customization and change-credential flows are not included in this first MVP.\n- Keystore encryption of the stored verifier, physical-device validation and OEM-specific behavior remain follow-up work.
 
 ## License
 
