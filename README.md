@@ -14,7 +14,7 @@ A local-first Android app locker for personal use. ShieldLock lets the device ow
 - Owner-started foreground monitoring service, ongoing notification, visible status and emergency pause.
 - Light, dark and AMOLED appearance choices plus lock-surface style presets.
 - Progressive retry delays after incorrect credentials.
-- Per-app unlock grace period: immediately re-lock on leaving an app, or keep that same app unlocked for 5, 10, 15 or 30 seconds. Other protected apps still require their own authentication.
+- Per-app unlock grace period: immediately re-lock on leaving an app, or keep that same app unlocked for 5, 10, 15 or 30 seconds. Other protected apps still require their own authentication.\n- Optional device-wide edge sidebar overlay while monitoring is active, with launcher app shortcuts and Open / Split / Float launch actions.
 
 ## Requirements and permissions
 
@@ -30,7 +30,7 @@ Biometric unlock is optional and appears only when Android reports an enrolled s
 
 ShieldLock is a best-effort app-lock utility, not an Android system lock screen or a Device Owner application. Android and OEM power-management rules may delay or stop usage monitoring, restrict overlays or foreground activity launches, or allow bypass through Settings, force-stop, uninstall, safe mode, another profile or reboot. Do not use it as a substitute for the phone's screen lock.
 
-- App-lock enforcement depends on Usage Access, overlay access, service execution and OEM background policies.
+- App-lock enforcement depends on Usage Access, overlay access, service execution and OEM background policies.\n- The edge sidebar uses the standard Android overlay permission and is available while the ShieldLock monitoring service is active. Android background-activity launch rules and OEM policies may prevent an app from opening from an overlay. Split-screen and floating-window launch bounds are requests only: Android, the launcher and the target app decide whether those modes are supported. The sidebar cannot force split screen on devices that do not expose it to third-party apps.
 - ShieldLock uses its own clearly identified overlay; it does not impersonate Android system UI or misuse Accessibility.
 - The pattern credential is entered by tapping a 3×3 node sequence, not by drawing a continuous path.
 - Scheduled protection windows, custom wallpapers and advanced lock-screen customization are not implemented.

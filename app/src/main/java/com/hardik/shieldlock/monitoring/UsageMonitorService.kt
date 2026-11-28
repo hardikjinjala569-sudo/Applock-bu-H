@@ -38,7 +38,7 @@ import java.util.UUID
 class UsageMonitorService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var preferences: AppPreferences
-    private lateinit var overlay: LockOverlayController
+    private lateinit var overlay: LockOverlayController\n    private lateinit var sidebar: SystemSidebarController
     private var lastTopPackage: String? = null
     private var unlockedPackage: String? = null
     // Long.MAX_VALUE means the app is unlocked while foreground; grace starts on leaving it.
@@ -54,7 +54,7 @@ class UsageMonitorService : Service() {
     override fun onCreate() {
         super.onCreate()
         preferences = AppPreferences(applicationContext)
-        overlay = LockOverlayController(this)
+        overlay = LockOverlayController(this)\n        sidebar = SystemSidebarController(this)
         createNotificationChannel()
     }
 
@@ -125,7 +125,7 @@ class UsageMonitorService : Service() {
                 continue
             }
 
-            val topPackage = readForegroundPackage(usageStats)
+            if (settings.systemSidebarEnabled) sidebar.showHandle() else sidebar.hide()\n\n            val topPackage = readForegroundPackage(usageStats)
             when {
                 topPackage == unlockedPackage -> {
                     biometricReturnPackage = null

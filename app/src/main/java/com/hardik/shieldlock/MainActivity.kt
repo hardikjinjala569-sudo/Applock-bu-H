@@ -320,7 +320,7 @@ private fun ShieldLockRoot(preferences: AppPreferences) {
                             onGracePeriod = { scope.launch { preferences.setGracePeriodSeconds(it) } },
                             onHapticEnabled = { scope.launch { preferences.setHapticEnabled(it) } },
                             onSoundEffectsEnabled = { scope.launch { preferences.setSoundEffectsEnabled(it) } },
-                            onReduceMotion = { scope.launch { preferences.setReduceMotion(it) } },
+                            onReduceMotion = { scope.launch { preferences.setReduceMotion(it) } },\n                            onSystemSidebarEnabled = { scope.launch { preferences.setSystemSidebarEnabled(it) } },
                             onUsage = { openUsageSettings(context) },
                             onOverlay = { openOverlaySettings(context) },
                             onVerifyPrimary = { entered ->
@@ -1399,7 +1399,7 @@ private fun SettingsScreen(
     onGracePeriod: (Int) -> Unit,
     onHapticEnabled: (Boolean) -> Unit,
     onSoundEffectsEnabled: (Boolean) -> Unit,
-    onReduceMotion: (Boolean) -> Unit,
+    onReduceMotion: (Boolean) -> Unit,\n    onSystemSidebarEnabled: (Boolean) -> Unit,
     onUsage: () -> Unit,
     onOverlay: () -> Unit,
     onVerifyPrimary: suspend (String) -> Boolean,
@@ -1446,7 +1446,7 @@ private fun SettingsScreen(
         Text("Feedback & accessibility", fontWeight = FontWeight.SemiBold)
         SettingToggleRow("Haptic feedback", "Vibrate gently when using the lock screen.", settings.hapticEnabled, onHapticEnabled)
         SettingToggleRow("Sound effects", "Play a subtle system click when submitting unlock attempts.", settings.soundEffectsEnabled, onSoundEffectsEnabled)
-        SettingToggleRow("Reduce motion", "Keep ShieldLock feedback minimal and avoid optional motion effects.", settings.reduceMotion, onReduceMotion)
+        SettingToggleRow("Reduce motion", "Keep ShieldLock feedback minimal and avoid optional motion effects.", settings.reduceMotion, onReduceMotion)\n        SettingToggleRow("System-wide sidebar", "Show an edge handle over other apps while ShieldLock monitoring is active. Requires overlay access.", settings.systemSidebarEnabled, onSystemSidebarEnabled)
         Divider()
         Text("Permission diagnostics", fontWeight = FontWeight.SemiBold)
         PermissionRow("Usage Access", permissions.usageAccess, "Required for foreground detection", onUsage)
