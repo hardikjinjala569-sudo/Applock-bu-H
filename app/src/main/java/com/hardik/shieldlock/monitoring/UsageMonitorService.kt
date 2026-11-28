@@ -9,8 +9,10 @@ import android.app.Service
 import androidx.biometric.BiometricManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
@@ -51,6 +53,21 @@ class UsageMonitorService : Service() {
     private var lastEventTime = 0L
     private var initializedEvents = false
     private var monitorStarted = false
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != Intent.ACTION_SCREEN_OFF) return
+            // A screen-off event ends every temporary app-unlock session immediately.
+            unlockedPackage = null
+            unlockedUntilMillis = 0L
+            biometricReturnPackage = null
+            pendingBiometricPackage = null
+            pendingBiometricChallenge = null
+            lastTopPackage = null
+            lastEventTime = 0L
+            initializedEvents = false
+            overlay.hide()
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -58,6 +75,13 @@ class UsageMonitorService : Service() {
         overlay = LockOverlayController(this)
         sidebar = SystemSidebarController(this)
         createNotificationChannel()
+        val screenOffFilter = IntentFilter(Intent.ACTION_SCREEN_OFF)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(screenOffReceiver, screenOffFilter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(screenOffReceiver, screenOffFilter)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -342,6 +366,7 @@ class UsageMonitorService : Service() {
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(screenOffReceiver) }
         overlay.hide()
         sidebar.hide()
         runBlocking(Dispatchers.IO) { preferences.setMonitoring(false) }
