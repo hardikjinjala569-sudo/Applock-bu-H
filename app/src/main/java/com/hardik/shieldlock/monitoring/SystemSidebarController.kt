@@ -14,12 +14,15 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import android.text.Editable
+import android.text.TextWatcher
 import com.hardik.shieldlock.apps.AppCatalog
 import com.hardik.shieldlock.apps.InstalledApp
 
@@ -146,19 +149,44 @@ class SystemSidebarController(context: Context) {
             setOnClickListener { closePanel() }
         }
         sheet.addView(close, matchWrap())
+        val search = EditText(appContext).apply {
+            hint = "Search installed apps"
+            setSingleLine(true)
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setHintTextColor(0xFF9EACC0.toInt())
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = rounded(Color.rgb(35, 47, 66), 14f)
+        }
         val scroll = ScrollView(appContext)
         val list = LinearLayout(appContext).apply { orientation = LinearLayout.VERTICAL }
         val apps = runCatching {
             AppCatalog(appContext).loadLaunchableUserApps(includeSystemApps = true)
         }.getOrDefault(emptyList())
-        apps.forEach { app -> list.addView(appRow(app)) }
-        if (apps.isEmpty()) {
-            list.addView(TextView(appContext).apply {
-                text = "No launchable apps found."
-                setTextColor(Color.WHITE)
-                setPadding(0, dp(16), 0, dp(16))
-            })
+        fun renderApps(query: String) {
+            list.removeAllViews()
+            val filtered = apps.filter {
+                it.label.contains(query, ignoreCase = true) ||
+                    it.packageName.contains(query, ignoreCase = true)
+            }
+            filtered.forEach { app -> list.addView(appRow(app)) }
+            if (filtered.isEmpty()) {
+                list.addView(TextView(appContext).apply {
+                    text = if (apps.isEmpty()) "No launchable apps found." else "No matching apps."
+                    setTextColor(Color.WHITE)
+                    setPadding(0, dp(16), 0, dp(16))
+                })
+            }
         }
+        renderApps("")
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                renderApps(s?.toString().orEmpty())
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+        sheet.addView(search, matchWrap().apply { bottomMargin = dp(10); topMargin = dp(10) })
         scroll.addView(list)
         sheet.addView(scroll, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
