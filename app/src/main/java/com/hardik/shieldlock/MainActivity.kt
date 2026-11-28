@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.ActivityOptions
 import android.app.AppOpsManager
 import android.graphics.Rect
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -1509,6 +1511,26 @@ private fun SettingsScreen(
         PermissionRow("Overlay access", permissions.overlay, "Required for the lock surface", onOverlay)
         Text("Monitoring: ${if (settings.monitoring) "On" else "Off"}")
         Text("Selected apps: ${settings.protectedPackages.size}")
+        val context = androidx.compose.ui.platform.LocalContext.current
+        Button(onClick = {
+            val report = buildString {
+                appendLine("ShieldLock diagnostic report")
+                appendLine("Android SDK: ${Build.VERSION.SDK_INT}")
+                appendLine("App-lock monitoring: ${if (settings.monitoring) "On" else "Off"}")
+                appendLine("System sidebar: ${if (settings.systemSidebarEnabled) "On" else "Off"}")
+                appendLine("Protected app count: ${settings.protectedPackages.size}")
+                appendLine("Usage Access: ${if (permissions.usageAccess) "Granted" else "Missing"}")
+                appendLine("Overlay access: ${if (permissions.overlay) "Granted" else "Missing"}")
+                appendLine("Notifications: ${if (permissions.notifications) "Granted" else "Missing"}")
+                appendLine("Biometric unlock: ${if (settings.biometricEnabled) "Enabled" else "Disabled"}")
+                appendLine("Generated locally; contains no credentials or app package names.")
+            }
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("ShieldLock diagnostic report", report))
+            Toast.makeText(context, "Privacy-safe diagnostic report copied.", Toast.LENGTH_SHORT).show()
+        }, modifier = Modifier.fillMaxWidth()) {
+            Text("Copy diagnostic report")
+        }
         ChangeCredentialSection(settings, onVerifyPrimary, onSaveCredential)
         RecoveryCodeSettingsSection(settings, onVerifyPrimary, onSaveRecovery)
         RecoveryCodeResetSection(settings, onResetRecovery)
