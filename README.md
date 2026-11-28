@@ -16,7 +16,7 @@ ShieldLock is a best-effort app-lock utility, not an Android system lock screen 
 - User-started monitoring service with an ongoing notification and visible status.
 - A recognizable ShieldLock overlay for protected packages.
 - Light, dark and AMOLED appearance choices plus lock-surface style presets.
-- Emergency pause and recovery guidance.
+- Emergency pause from the dashboard and recovery guidance.
 
 ## Requirements and permissions
 
