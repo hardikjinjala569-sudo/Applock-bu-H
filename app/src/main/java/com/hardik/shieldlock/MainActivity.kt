@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -86,7 +87,9 @@ import com.hardik.shieldlock.apps.InstalledApp
 import com.hardik.shieldlock.data.AppPreferences
 import com.hardik.shieldlock.data.AppSettings
 import com.hardik.shieldlock.monitoring.UsageMonitorService
+import com.hardik.shieldlock.security.CredentialRecord
 import com.hardik.shieldlock.security.CredentialSecurity
+import com.hardik.shieldlock.security.RecoveryCodeSecurity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -244,7 +247,16 @@ private fun ShieldLockRoot(preferences: AppPreferences) {
                             settings, permissions,
                             onTheme = { scope.launch { preferences.setTheme(it) } },
                             onUsage = { openUsageSettings(context) },
-                            onOverlay = { openOverlaySettings(context) }
+                            onOverlay = { openOverlaySettings(context) },
+                            onVerifyPrimary = { entered ->
+                                CredentialSecurity.verify(
+                                    entered,
+                                    CredentialRecord(settings.credentialType, settings.salt, settings.verifier)
+                                )
+                            },
+                            onSaveRecovery = { code ->
+                                preferences.saveRecoveryCode(RecoveryCodeSecurity.createRecord(code))
+                            }
                         )
                     }
                 }
@@ -555,12 +567,167 @@ private fun StylesScreen(selected: String, onSelect: (String) -> Unit) {
 }
 
 @Composable
+private fun RecoveryCodeSettingsSection(
+    settings: AppSettings,
+    onVerifyPrimary: suspend (String) -> Boolean,
+    onSaveRecovery: suspend (String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var dialogStage by remember { mutableIntStateOf(0) }
+    var primaryInput by remember { mutableStateOf("") }
+    var recoveryCode by remember { mutableStateOf("") }
+    var confirmation by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+
+    Card(shape = RoundedCornerShape(18.dp)) {
+        Column(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("Recovery code", fontWeight = FontWeight.SemiBold)
+            Text(
+                if (settings.recoveryConfigured) {
+                    "A one-time recovery code is active. Replace it to invalidate the previous code."
+                } else {
+                    "Create a one-time code so you can reset your unlock credential if you forget it."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Button(
+                onClick = {
+                    primaryInput = ""
+                    confirmation = ""
+                    recoveryCode = ""
+                    error = ""
+                    dialogStage = 1
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (settings.recoveryConfigured) "Replace recovery code" else "Create recovery code")
+            }
+        }
+    }
+
+    if (dialogStage == 1) {
+        AlertDialog(
+            onDismissRequest = { dialogStage = 0 },
+            title = { Text("Confirm your current credential") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Enter your current unlock credential before creating or replacing the recovery code.")
+                    if (settings.credentialType == "pattern") {
+                        PatternPad(primaryInput) { primaryInput = it }
+                        TextButton(onClick = { primaryInput = "" }) { Text("Clear pattern") }
+                    } else {
+                        OutlinedTextField(
+                            value = primaryInput,
+                            onValueChange = {
+                                primaryInput = if (settings.credentialType == "pin") {
+                                    it.filter(Char::isDigit).take(8)
+                                } else it.take(64)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text(if (settings.credentialType == "pin") "Current PIN" else "Current password") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = if (settings.credentialType == "pin") {
+                                    KeyboardType.NumberPassword
+                                } else KeyboardType.Password
+                            )
+                        )
+                    }
+                    if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = primaryInput.isNotEmpty(),
+                    onClick = {
+                        scope.launch {
+                            val verified = withContext(Dispatchers.Default) { onVerifyPrimary(primaryInput) }
+                            if (verified) {
+                                recoveryCode = RecoveryCodeSecurity.generate()
+                                confirmation = ""
+                                primaryInput = ""
+                                error = ""
+                                dialogStage = 2
+                            } else {
+                                primaryInput = ""
+                                error = "Incorrect current credential."
+                            }
+                        }
+                    }
+                ) { Text("Continue") }
+            },
+            dismissButton = { TextButton(onClick = { dialogStage = 0 }) { Text("Cancel") } }
+        )
+    }
+
+    if (dialogStage == 2) {
+        AlertDialog(
+            onDismissRequest = { dialogStage = 0; recoveryCode = "" },
+            title = { Text("Save your recovery code") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("This code is shown only once. Write it down and keep it somewhere private.")
+                    Text(
+                        recoveryCode,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    OutlinedTextField(
+                        value = confirmation,
+                        onValueChange = { confirmation = it.take(28).uppercase() },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Enter the code again to confirm") },
+                        singleLine = true
+                    )
+                    Text(
+                        "Only a salted verifier will be stored on this device. The plain recovery code is not saved.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = confirmation.isNotBlank(),
+                    onClick = {
+                        if (RecoveryCodeSecurity.normalize(confirmation) ==
+                            RecoveryCodeSecurity.normalize(recoveryCode)
+                        ) {
+                            scope.launch {
+                                onSaveRecovery(recoveryCode)
+                                recoveryCode = ""
+                                confirmation = ""
+                                error = ""
+                                dialogStage = 0
+                            }
+                        } else {
+                            error = "The recovery code does not match."
+                        }
+                    }
+                ) { Text("Confirm and save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { dialogStage = 0; recoveryCode = "" }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+@Composable
 private fun SettingsScreen(
     settings: AppSettings,
     permissions: PermissionSnapshot,
     onTheme: (String) -> Unit,
     onUsage: () -> Unit,
-    onOverlay: () -> Unit
+    onOverlay: () -> Unit,
+    onVerifyPrimary: suspend (String) -> Boolean,
+    onSaveRecovery: suspend (String) -> Unit
 ) {
     Column(Modifier.fillMaxSize().padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -576,10 +743,11 @@ private fun SettingsScreen(
         PermissionRow("Overlay access", permissions.overlay, "Required for the lock surface", onOverlay)
         Text("Monitoring: ${if (settings.monitoring) "On" else "Off"}")
         Text("Selected apps: ${settings.protectedPackages.size}")
+        RecoveryCodeSettingsSection(settings, onVerifyPrimary, onSaveRecovery)
         Divider()
         Text("Privacy", fontWeight = FontWeight.SemiBold)
         Text(
-            "ShieldLock has no account, server, ads or analytics. The protected-app list and credential verifier stay on this device. Android may still restrict monitoring or overlays.",
+            "ShieldLock has no account, server, ads or analytics. The protected-app list, credential verifier and recovery verifier stay on this device. Android may still restrict monitoring or overlays.",
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Text("Version 1.0.0 • Personal-use build", style = MaterialTheme.typography.bodySmall)
