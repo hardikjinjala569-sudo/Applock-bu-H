@@ -91,6 +91,7 @@ import com.hardik.shieldlock.security.CredentialRecord
 import com.hardik.shieldlock.security.CredentialSecurity
 import com.hardik.shieldlock.security.RecoveryCodeSecurity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -249,10 +250,19 @@ private fun ShieldLockRoot(preferences: AppPreferences) {
                             onUsage = { openUsageSettings(context) },
                             onOverlay = { openOverlaySettings(context) },
                             onVerifyPrimary = { entered ->
-                                CredentialSecurity.verify(
-                                    entered,
-                                    CredentialRecord(settings.credentialType, settings.salt, settings.verifier)
-                                )
+                                val current = preferences.settings.first()
+                                val now = System.currentTimeMillis()
+                                if (current.lockUntilMillis > now) {
+                                    false
+                                } else {
+                                    val valid = CredentialSecurity.verify(
+                                        entered,
+                                        CredentialRecord(current.credentialType, current.salt, current.verifier)
+                                    )
+                                    if (valid) preferences.clearFailures()
+                                    else preferences.recordFailure(now)
+                                    valid
+                                }
                             },
                             onSaveRecovery = { code ->
                                 val record = withContext(Dispatchers.Default) {
@@ -581,6 +591,8 @@ private fun RecoveryCodeSettingsSection(
     var recoveryCode by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
+    var verifying by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
 
     Card(shape = RoundedCornerShape(18.dp)) {
         Column(
@@ -614,7 +626,7 @@ private fun RecoveryCodeSettingsSection(
 
     if (dialogStage == 1) {
         AlertDialog(
-            onDismissRequest = { dialogStage = 0 },
+            onDismissRequest = { dialogStage = 0; primaryInput = "" },
             title = { Text("Confirm your current credential") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -646,31 +658,39 @@ private fun RecoveryCodeSettingsSection(
             },
             confirmButton = {
                 TextButton(
-                    enabled = primaryInput.isNotEmpty(),
+                    enabled = primaryInput.isNotEmpty() && !verifying,
                     onClick = {
                         scope.launch {
-                            val verified = withContext(Dispatchers.Default) { onVerifyPrimary(primaryInput) }
-                            if (verified) {
-                                recoveryCode = RecoveryCodeSecurity.generate()
-                                confirmation = ""
+                            verifying = true
+                            try {
+                                val verified = withContext(Dispatchers.Default) { onVerifyPrimary(primaryInput) }
+                                if (verified) {
+                                    recoveryCode = RecoveryCodeSecurity.generate()
+                                    confirmation = ""
+                                    primaryInput = ""
+                                    error = ""
+                                    dialogStage = 2
+                                } else {
+                                    primaryInput = ""
+                                    error = "Incorrect current credential or retry delay is active."
+                                }
+                            } catch (_: Exception) {
                                 primaryInput = ""
-                                error = ""
-                                dialogStage = 2
-                            } else {
-                                primaryInput = ""
-                                error = "Incorrect current credential."
+                                error = "Could not verify the credential. Please try again."
+                            } finally {
+                                verifying = false
                             }
                         }
                     }
-                ) { Text("Continue") }
+                ) { Text(if (verifying) "Checking…" else "Continue") }
             },
-            dismissButton = { TextButton(onClick = { dialogStage = 0 }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { dialogStage = 0; primaryInput = "" }) { Text("Cancel") } }
         )
     }
 
     if (dialogStage == 2) {
         AlertDialog(
-            onDismissRequest = { dialogStage = 0; recoveryCode = "" },
+            onDismissRequest = { dialogStage = 0; recoveryCode = ""; confirmation = "" },
             title = { Text("Save your recovery code") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -697,12 +717,13 @@ private fun RecoveryCodeSettingsSection(
             },
             confirmButton = {
                 TextButton(
-                    enabled = confirmation.isNotBlank(),
+                    enabled = confirmation.isNotBlank() && !saving,
                     onClick = {
                         if (RecoveryCodeSecurity.normalize(confirmation) ==
                             RecoveryCodeSecurity.normalize(recoveryCode)
                         ) {
                             scope.launch {
+                                saving = true
                                 try {
                                     onSaveRecovery(recoveryCode)
                                     recoveryCode = ""
@@ -711,16 +732,18 @@ private fun RecoveryCodeSettingsSection(
                                     dialogStage = 0
                                 } catch (_: Exception) {
                                     error = "Could not save the recovery code. Please try again."
+                                } finally {
+                                    saving = false
                                 }
                             }
                         } else {
                             error = "The recovery code does not match."
                         }
                     }
-                ) { Text("Confirm and save") }
+                ) { Text(if (saving) "Saving…" else "Confirm and save") }
             },
             dismissButton = {
-                TextButton(onClick = { dialogStage = 0; recoveryCode = "" }) { Text("Cancel") }
+                TextButton(onClick = { dialogStage = 0; recoveryCode = ""; confirmation = "" }) { Text("Cancel") }
             }
         )
     }
