@@ -184,7 +184,13 @@ private fun ShieldLockRoot(preferences: AppPreferences) {
     MaterialTheme(colorScheme = scheme) {
         if (!settings.configured) {
             SetupScreen { type, credential ->
-                scope.launch { preferences.saveCredential(CredentialSecurity.create(type, credential)) }
+                scope.launch {
+                    // PBKDF2 is intentionally derived off the UI thread to keep setup responsive.
+                    val record = withContext(Dispatchers.Default) {
+                        CredentialSecurity.create(type, credential)
+                    }
+                    preferences.saveCredential(record)
+                }
             }
         } else {
             Scaffold(
