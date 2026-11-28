@@ -163,9 +163,19 @@ class SystemSidebarController(context: Context) {
         val apps = runCatching {
             AppCatalog(appContext).loadLaunchableUserApps(includeSystemApps = true)
         }.getOrDefault(emptyList())
+        val recentPackages = appContext.getSharedPreferences("sidebar_recent_apps", Context.MODE_PRIVATE)
+            .getString("packages", "")
+            .orEmpty()
+            .split("|")
+            .filter { it.isNotBlank() }
+        val recentRank = recentPackages.withIndex().associate { it.value to it.index }
+        val orderedApps = apps.sortedWith(
+            compareBy<InstalledApp> { recentRank[it.packageName] ?: Int.MAX_VALUE }
+                .thenBy { it.label.lowercase() }
+        )
         fun renderApps(query: String) {
             list.removeAllViews()
-            val filtered = apps.filter {
+            val filtered = orderedApps.filter {
                 it.label.contains(query, ignoreCase = true) ||
                     it.packageName.contains(query, ignoreCase = true)
             }
@@ -268,6 +278,7 @@ class SystemSidebarController(context: Context) {
         val launchResult = runCatching {
             // Launch while the user-visible overlay is still open; then dismiss it.
             appContext.startActivity(intent, options.toBundle())
+            rememberRecentApp(packageName)
         }
         closePanel()
         launchResult.onFailure {
@@ -278,6 +289,16 @@ class SystemSidebarController(context: Context) {
             }
             Toast.makeText(appContext, message, Toast.LENGTH_LONG).show()
         }
+    }
+
+    private fun rememberRecentApp(packageName: String) {
+        val preferences = appContext.getSharedPreferences("sidebar_recent_apps", Context.MODE_PRIVATE)
+        val previous = preferences.getString("packages", "").orEmpty()
+            .split("|")
+            .filter { it.isNotBlank() && it != packageName }
+        preferences.edit()
+            .putString("packages", (listOf(packageName) + previous).take(12).joinToString("|"))
+            .apply()
     }
 
     private fun closePanel() {
