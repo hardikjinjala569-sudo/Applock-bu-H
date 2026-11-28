@@ -64,6 +64,8 @@ class LockOverlayController(context: Context) {
         appLabel: String,
         settings: AppSettings,
         verify: suspend (String) -> AuthAttemptResult,
+        verifyRecovery: suspend (String) -> AuthAttemptResult,
+        resetCredential: suspend (String, String) -> Unit,
         onUnlock: () -> Unit
     ): Boolean {
         if (showingPackage == packageName) return true
@@ -76,7 +78,7 @@ class LockOverlayController(context: Context) {
             view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             view.setContent {
                 MaterialTheme {
-                    LockSurface(appLabel, settings.credentialType, settings.lockStyle, verify, onUnlock)
+                    LockSurface(appLabel, settings.credentialType, settings.lockStyle, settings.recoveryConfigured, verify, verifyRecovery, resetCredential, onUnlock)
                 }
             }
             val overlayType = if (Build.VERSION.SDK_INT >= 26) {
@@ -118,12 +120,21 @@ private fun LockSurface(
     appLabel: String,
     credentialType: String,
     style: String,
+    recoveryAvailable: Boolean,
     verify: suspend (String) -> AuthAttemptResult,
+    verifyRecovery: suspend (String) -> AuthAttemptResult,
+    resetCredential: suspend (String, String) -> Unit,
     onUnlock: () -> Unit
 ) {
     var entered by remember(appLabel) { mutableStateOf("") }
     var feedback by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var recoveryMode by remember(appLabel) { mutableStateOf(false) }
+    var recoveryVerified by remember { mutableStateOf(false) }
+    var recoveryEntered by remember { mutableStateOf("") }
+    var newType by remember(credentialType) { mutableStateOf(credentialType) }
+    var newCredential by remember { mutableStateOf("") }
+    var confirmCredential by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val background = when (style) {
         "AMOLED Black" -> Color.Black
@@ -136,6 +147,12 @@ private fun LockSurface(
     }
     val foreground = if (style == "Soft Pastel") Color(0xFF28213A) else Color.White
     val cardColor = if (style == "AMOLED Black") Color(0xFF101010) else foreground.copy(alpha = 0.10f)
+    val newCredentialValid = when (newType) {
+        "pin" -> newCredential.length in 4..8 && newCredential.all(Char::isDigit)
+        "password" -> newCredential.length >= 6
+        else -> newCredential.length >= 4 && newCredential.toSet().size >= 4
+    }
+    val newCredentialMatches = newCredential.isNotEmpty() && newCredential == confirmCredential
 
     Surface(Modifier.fillMaxSize(), color = background) {
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -156,43 +173,169 @@ private fun LockSurface(
                         )
                     }
                     Text("ShieldLock", color = foreground, style = MaterialTheme.typography.headlineSmall)
-                    Text("Unlock to continue to $appLabel", color = foreground.copy(alpha = 0.82f))
-                    if (credentialType == "pattern") {
-                        OverlayPatternPad(entered) { entered = it }
-                        Text("Clear pattern", Modifier.clickable { entered = "" }.padding(8.dp), color = foreground)
-                    } else {
-                        OutlinedTextField(
-                            value = entered,
-                            onValueChange = {
-                                entered = if (credentialType == "pin") it.filter(Char::isDigit).take(8) else it.take(64)
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text(if (credentialType == "pin") "PIN" else "Password") },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = if (credentialType == "pin") KeyboardType.NumberPassword else KeyboardType.Password
+                    Text("Unlock to continue to " + appLabel, color = foreground.copy(alpha = 0.82f))
+
+                    if (!recoveryMode) {
+                        if (credentialType == "pattern") {
+                            OverlayPatternPad(entered) { entered = it }
+                            Text("Clear pattern", Modifier.clickable { entered = "" }.padding(8.dp), color = foreground)
+                        } else {
+                            OutlinedTextField(
+                                value = entered,
+                                onValueChange = {
+                                    entered = if (credentialType == "pin") it.filter(Char::isDigit).take(8) else it.take(64)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text(if (credentialType == "pin") "PIN" else "Password") },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = if (credentialType == "pin") KeyboardType.NumberPassword else KeyboardType.Password
+                                )
                             )
-                        )
-                    }
-                    if (feedback.isNotEmpty()) Text(feedback, color = Color(0xFFFFC5C5))
-                    Button(
-                        enabled = entered.isNotEmpty() && !busy,
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = {
-                            scope.launch {
-                                busy = true
-                                val result = verify(entered)
-                                busy = false
-                                if (result.success) onUnlock() else {
-                                    feedback = if (result.waitMillis > 0L) {
-                                        "Too many attempts. Wait ${(result.waitMillis + 999) / 1000} seconds."
-                                    } else "Incorrect credential. Try again."
-                                    entered = ""
+                        }
+                        if (feedback.isNotEmpty()) Text(feedback, color = Color(0xFFFFC5C5))
+                        Button(
+                            enabled = entered.isNotEmpty() && !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                scope.launch {
+                                    busy = true
+                                    val result = verify(entered)
+                                    busy = false
+                                    if (result.success) onUnlock() else {
+                                        feedback = if (result.waitMillis > 0L) {
+                                            "Too many attempts. Wait " + ((result.waitMillis + 999) / 1000) + " seconds."
+                                        } else "Incorrect credential. Try again."
+                                        entered = ""
+                                    }
                                 }
                             }
+                        ) { Text(if (busy) "Checking…" else "Unlock") }
+                        if (recoveryAvailable) {
+                            Text(
+                                "Forgot your credential? Use recovery code",
+                                modifier = Modifier.clickable {
+                                    recoveryMode = true
+                                    feedback = ""
+                                }.padding(8.dp),
+                                color = foreground
+                            )
                         }
-                    ) { Text(if (busy) "Checking…" else "Unlock") }
+                    } else if (!recoveryVerified) {
+                        Text("Enter your 20-character recovery code", color = foreground)
+                        OutlinedTextField(
+                            value = recoveryEntered,
+                            onValueChange = { recoveryEntered = it.take(28).uppercase() },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Recovery code") },
+                            singleLine = true
+                        )
+                        if (feedback.isNotEmpty()) Text(feedback, color = Color(0xFFFFC5C5))
+                        Button(
+                            enabled = recoveryEntered.isNotBlank() && !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                scope.launch {
+                                    busy = true
+                                    val result = verifyRecovery(recoveryEntered)
+                                    busy = false
+                                    if (result.success) {
+                                        recoveryVerified = true
+                                        feedback = ""
+                                        recoveryEntered = ""
+                                    } else {
+                                        feedback = if (result.waitMillis > 0L) {
+                                            "Too many attempts. Wait " + ((result.waitMillis + 999) / 1000) + " seconds."
+                                        } else "Recovery code is incorrect."
+                                        recoveryEntered = ""
+                                    }
+                                }
+                            }
+                        ) { Text(if (busy) "Checking…" else "Verify recovery code") }
+                    } else {
+                        Text("Recovery verified", color = foreground, style = MaterialTheme.typography.titleMedium)
+                        Text("Choose a new unlock method", color = foreground.copy(alpha = 0.82f))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("pin" to "PIN", "password" to "Password", "pattern" to "Pattern").forEach { (value, label) ->
+                                Text(
+                                    label,
+                                    modifier = Modifier.clickable {
+                                        newType = value
+                                        newCredential = ""
+                                        confirmCredential = ""
+                                        feedback = ""
+                                    }.padding(8.dp),
+                                    color = if (newType == value) Color(0xFF9ABEFF) else foreground
+                                )
+                            }
+                        }
+                        if (newType == "pattern") {
+                            Text("New pattern", color = foreground)
+                            OverlayPatternPad(newCredential) { newCredential = it }
+                            Text("Clear new pattern", Modifier.clickable { newCredential = "" }.padding(6.dp), color = foreground)
+                            Text("Confirm pattern", color = foreground)
+                            OverlayPatternPad(confirmCredential) { confirmCredential = it }
+                            Text("Clear confirmation", Modifier.clickable { confirmCredential = "" }.padding(6.dp), color = foreground)
+                        } else {
+                            OutlinedTextField(
+                                value = newCredential,
+                                onValueChange = {
+                                    newCredential = if (newType == "pin") it.filter(Char::isDigit).take(8) else it.take(64)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text(if (newType == "pin") "New 4–8 digit PIN" else "New password (6+ characters)") },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = if (newType == "pin") KeyboardType.NumberPassword else KeyboardType.Password
+                                )
+                            )
+                            OutlinedTextField(
+                                value = confirmCredential,
+                                onValueChange = {
+                                    confirmCredential = if (newType == "pin") it.filter(Char::isDigit).take(8) else it.take(64)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("Confirm new credential") },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation()
+                            )
+                        }
+                        if (feedback.isNotEmpty()) Text(feedback, color = Color(0xFFFFC5C5))
+                        Button(
+                            enabled = newCredentialValid && newCredentialMatches && !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                scope.launch {
+                                    busy = true
+                                    resetCredential(newType, newCredential)
+                                    busy = false
+                                    onUnlock()
+                                }
+                            }
+                        ) { Text(if (busy) "Saving…" else "Save new credential") }
+                        Text(
+                            "This recovery code is single-use and will be consumed after the reset.",
+                            color = foreground.copy(alpha = 0.72f),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+
+                    if (recoveryMode) {
+                        Text(
+                            "Back to unlock",
+                            modifier = Modifier.clickable {
+                                recoveryMode = false
+                                recoveryVerified = false
+                                recoveryEntered = ""
+                                newCredential = ""
+                                confirmCredential = ""
+                                feedback = ""
+                            }.padding(8.dp),
+                            color = foreground
+                        )
+                    }
                     Text("ShieldLock's own lock surface", color = foreground.copy(alpha = 0.68f), style = MaterialTheme.typography.labelSmall)
                 }
             }
