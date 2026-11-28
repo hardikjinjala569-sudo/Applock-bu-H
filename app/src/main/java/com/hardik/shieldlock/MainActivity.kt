@@ -255,7 +255,10 @@ private fun ShieldLockRoot(preferences: AppPreferences) {
                                 )
                             },
                             onSaveRecovery = { code ->
-                                preferences.saveRecoveryCode(RecoveryCodeSecurity.createRecord(code))
+                                val record = withContext(Dispatchers.Default) {
+                                    RecoveryCodeSecurity.createRecord(code)
+                                }
+                                preferences.saveRecoveryCode(record)
                             }
                         )
                     }
@@ -700,11 +703,15 @@ private fun RecoveryCodeSettingsSection(
                             RecoveryCodeSecurity.normalize(recoveryCode)
                         ) {
                             scope.launch {
-                                onSaveRecovery(recoveryCode)
-                                recoveryCode = ""
-                                confirmation = ""
-                                error = ""
-                                dialogStage = 0
+                                try {
+                                    onSaveRecovery(recoveryCode)
+                                    recoveryCode = ""
+                                    confirmation = ""
+                                    error = ""
+                                    dialogStage = 0
+                                } catch (_: Exception) {
+                                    error = "Could not save the recovery code. Please try again."
+                                }
                             }
                         } else {
                             error = "The recovery code does not match."
