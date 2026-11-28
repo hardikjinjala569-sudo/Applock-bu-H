@@ -28,8 +28,12 @@ data class AppSettings(
     val lockStyle: String = "Classic PIN",
     val monitoring: Boolean = false,
     val failures: Int = 0,
-    val lockUntilMillis: Long = 0L
-)
+    val lockUntilMillis: Long = 0L,
+    val recoverySalt: String = "",
+    val recoveryVerifier: String = ""
+) {
+    val recoveryConfigured: Boolean get() = recoverySalt.isNotBlank() && recoveryVerifier.isNotBlank()
+}
 
 class AppPreferences(context: Context) {
     private val store = context.applicationContext.shieldLockDataStore
@@ -49,7 +53,9 @@ class AppPreferences(context: Context) {
                 lockStyle = prefs[Keys.STYLE] ?: "Classic PIN",
                 monitoring = prefs[Keys.MONITORING] ?: false,
                 failures = prefs[Keys.FAILURES] ?: 0,
-                lockUntilMillis = prefs[Keys.LOCK_UNTIL] ?: 0L
+                lockUntilMillis = prefs[Keys.LOCK_UNTIL] ?: 0L,
+                recoverySalt = CredentialVault.decrypt(prefs[Keys.RECOVERY_SALT] ?: ""),
+                recoveryVerifier = CredentialVault.decrypt(prefs[Keys.RECOVERY_VERIFIER] ?: "")
             )
         }
 
@@ -59,6 +65,27 @@ class AppPreferences(context: Context) {
             prefs[Keys.CREDENTIAL_TYPE] = record.type
             prefs[Keys.SALT] = CredentialVault.encrypt(record.saltBase64)
             prefs[Keys.VERIFIER] = CredentialVault.encrypt(record.verifierBase64)
+            prefs[Keys.FAILURES] = 0
+            prefs[Keys.LOCK_UNTIL] = 0L
+        }
+    }
+
+    suspend fun saveRecoveryCode(record: CredentialRecord) {
+        store.edit { prefs ->
+            prefs[Keys.RECOVERY_SALT] = CredentialVault.encrypt(record.saltBase64)
+            prefs[Keys.RECOVERY_VERIFIER] = CredentialVault.encrypt(record.verifierBase64)
+        }
+    }
+
+    /** Atomically replaces the primary credential and consumes the one-time recovery code. */
+    suspend fun replaceCredentialUsingRecovery(record: CredentialRecord) {
+        store.edit { prefs ->
+            prefs[Keys.CONFIGURED] = true
+            prefs[Keys.CREDENTIAL_TYPE] = record.type
+            prefs[Keys.SALT] = CredentialVault.encrypt(record.saltBase64)
+            prefs[Keys.VERIFIER] = CredentialVault.encrypt(record.verifierBase64)
+            prefs.remove(Keys.RECOVERY_SALT)
+            prefs.remove(Keys.RECOVERY_VERIFIER)
             prefs[Keys.FAILURES] = 0
             prefs[Keys.LOCK_UNTIL] = 0L
         }
@@ -102,5 +129,7 @@ class AppPreferences(context: Context) {
         val MONITORING = booleanPreferencesKey("monitoring")
         val FAILURES = intPreferencesKey("failures")
         val LOCK_UNTIL = longPreferencesKey("lock_until")
+        val RECOVERY_SALT = stringPreferencesKey("recovery_salt")
+        val RECOVERY_VERIFIER = stringPreferencesKey("recovery_verifier")
     }
 }
