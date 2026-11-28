@@ -270,6 +270,12 @@ private fun ShieldLockRoot(preferences: AppPreferences) {
                                     valid
                                 }
                             },
+                            onSaveCredential = { newType, newCredential ->
+                                val record = withContext(Dispatchers.Default) {
+                                    CredentialSecurity.create(newType, newCredential)
+                                }
+                                preferences.saveCredential(record)
+                            },
                             onSaveRecovery = { code ->
                                 val record = withContext(Dispatchers.Default) {
                                     RecoveryCodeSecurity.createRecord(code)
@@ -604,6 +610,185 @@ private fun StylesScreen(selected: String, onSelect: (String) -> Unit) {
 }
 
 @Composable
+private fun ChangeCredentialSection(
+    settings: AppSettings,
+    onVerifyPrimary: suspend (String) -> Boolean,
+    onSaveCredential: suspend (String, String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var stage by remember { mutableIntStateOf(0) }
+    var current by remember { mutableStateOf("") }
+    var type by remember { mutableStateOf(settings.credentialType) }
+    var first by remember { mutableStateOf("") }
+    var second by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    var working by remember { mutableStateOf(false) }
+
+    val valid = when (type) {
+        "pin" -> first.length in 4..8 && first.all(Char::isDigit)
+        "password" -> first.length >= 6
+        else -> first.length >= 4 && first.toSet().size >= 4
+    }
+
+    Card(shape = RoundedCornerShape(18.dp)) {
+        Column(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("Change unlock credential", fontWeight = FontWeight.SemiBold)
+            Text(
+                "Verify your current credential before choosing a new PIN, password or pattern. Your recovery code remains active.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Button(
+                onClick = {
+                    current = ""
+                    first = ""
+                    second = ""
+                    type = settings.credentialType
+                    error = ""
+                    stage = 1
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Change credential") }
+        }
+    }
+
+    if (stage == 1) {
+        AlertDialog(
+            onDismissRequest = { stage = 0; current = "" },
+            title = { Text("Verify current credential") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (settings.credentialType == "pattern") {
+                        PatternPad(current) { current = it }
+                        TextButton(onClick = { current = "" }) { Text("Clear pattern") }
+                    } else {
+                        OutlinedTextField(
+                            value = current,
+                            onValueChange = {
+                                current = if (settings.credentialType == "pin") it.filter(Char::isDigit).take(8) else it.take(64)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text(if (settings.credentialType == "pin") "Current PIN" else "Current password") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = if (settings.credentialType == "pin") KeyboardType.NumberPassword else KeyboardType.Password
+                            )
+                        )
+                    }
+                    if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = current.isNotEmpty() && !working,
+                    onClick = {
+                        scope.launch {
+                            working = true
+                            try {
+                                val verified = withContext(Dispatchers.Default) { onVerifyPrimary(current) }
+                                if (verified) {
+                                    current = ""
+                                    error = ""
+                                    stage = 2
+                                } else {
+                                    current = ""
+                                    error = "Incorrect credential or retry delay is active."
+                                }
+                            } catch (_: Exception) {
+                                current = ""
+                                error = "Could not verify the credential. Please try again."
+                            } finally {
+                                working = false
+                            }
+                        }
+                    }
+                ) { Text(if (working) "Checking…" else "Continue") }
+            },
+            dismissButton = { TextButton(onClick = { stage = 0; current = "" }) { Text("Cancel") } }
+        )
+    }
+
+    if (stage == 2) {
+        AlertDialog(
+            onDismissRequest = { stage = 0; first = ""; second = "" },
+            title = { Text("Choose a new credential") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("pin" to "PIN", "password" to "Password", "pattern" to "Pattern").forEach { (value, label) ->
+                            FilterChip(
+                                selected = type == value,
+                                onClick = { type = value; first = ""; second = ""; error = "" },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                    if (type == "pattern") {
+                        Text("New pattern")
+                        PatternPad(first) { first = it }
+                        TextButton(onClick = { first = "" }) { Text("Clear pattern") }
+                        Text("Confirm new pattern")
+                        PatternPad(second) { second = it }
+                        TextButton(onClick = { second = "" }) { Text("Clear confirmation") }
+                    } else {
+                        OutlinedTextField(
+                            value = first,
+                            onValueChange = {
+                                first = if (type == "pin") it.filter(Char::isDigit).take(8) else it.take(64)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text(if (type == "pin") "New 4–8 digit PIN" else "New password (6+ characters)") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = if (type == "pin") KeyboardType.NumberPassword else KeyboardType.Password
+                            )
+                        )
+                        OutlinedTextField(
+                            value = second,
+                            onValueChange = {
+                                second = if (type == "pin") it.filter(Char::isDigit).take(8) else it.take(64)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Confirm new credential") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation()
+                        )
+                    }
+                    if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = valid && first == second && first.isNotEmpty() && !working,
+                    onClick = {
+                        scope.launch {
+                            working = true
+                            try {
+                                onSaveCredential(type, first)
+                                first = ""
+                                second = ""
+                                error = ""
+                                stage = 0
+                            } catch (_: Exception) {
+                                error = "Could not save the new credential. Please try again."
+                            } finally {
+                                working = false
+                            }
+                        }
+                    }
+                ) { Text(if (working) "Saving…" else "Save new credential") }
+            },
+            dismissButton = { TextButton(onClick = { stage = 0; first = ""; second = "" }) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
 private fun RecoveryCodeSettingsSection(
     settings: AppSettings,
     onVerifyPrimary: suspend (String) -> Boolean,
@@ -900,6 +1085,7 @@ private fun SettingsScreen(
     onUsage: () -> Unit,
     onOverlay: () -> Unit,
     onVerifyPrimary: suspend (String) -> Boolean,
+    onSaveCredential: suspend (String, String) -> Unit,
     onSaveRecovery: suspend (String) -> Unit,
     onResetRecovery: suspend (String, String, String) -> Boolean
 ) {
@@ -917,6 +1103,7 @@ private fun SettingsScreen(
         PermissionRow("Overlay access", permissions.overlay, "Required for the lock surface", onOverlay)
         Text("Monitoring: ${if (settings.monitoring) "On" else "Off"}")
         Text("Selected apps: ${settings.protectedPackages.size}")
+        ChangeCredentialSection(settings, onVerifyPrimary, onSaveCredential)
         RecoveryCodeSettingsSection(settings, onVerifyPrimary, onSaveRecovery)
         RecoveryCodeResetSection(settings, onResetRecovery)
         Divider()
