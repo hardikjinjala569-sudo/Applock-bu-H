@@ -275,6 +275,24 @@ private fun ShieldLockRoot(preferences: AppPreferences) {
                                     RecoveryCodeSecurity.createRecord(code)
                                 }
                                 preferences.saveRecoveryCode(record)
+                            },
+                            onResetRecovery = { recoveryCode, newType, newCredential ->
+                                val current = preferences.settings.first()
+                                val recoveryValid = current.recoveryConfigured &&
+                                    withContext(Dispatchers.Default) {
+                                        RecoveryCodeSecurity.verify(
+                                            recoveryCode,
+                                            current.recoverySalt,
+                                            current.recoveryVerifier
+                                        )
+                                    }
+                                if (recoveryValid) {
+                                    val newRecord = withContext(Dispatchers.Default) {
+                                        CredentialSecurity.create(newType, newCredential)
+                                    }
+                                    preferences.replaceCredentialUsingRecovery(newRecord)
+                                }
+                                recoveryValid
                             }
                         )
                     }
@@ -756,6 +774,125 @@ private fun RecoveryCodeSettingsSection(
 }
 
 @Composable
+private fun RecoveryCodeResetSection(
+    settings: AppSettings,
+    onResetRecovery: suspend (String, String, String) -> Boolean
+) {
+    val scope = rememberCoroutineScope()
+    var open by remember { mutableStateOf(false) }
+    var code by remember { mutableStateOf("") }
+    var type by remember { mutableStateOf("pin") }
+    var first by remember { mutableStateOf("") }
+    var second by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    var working by remember { mutableStateOf(false) }
+
+    val validCredential = when (type) {
+        "pin" -> first.length in 4..8 && first.all(Char::isDigit)
+        "password" -> first.length >= 6
+        else -> first.length >= 4 && first.toSet().size >= 4
+    }
+    val matches = first.isNotEmpty() && first == second
+
+    if (settings.recoveryConfigured) {
+        OutlinedTextField(
+            value = code,
+            onValueChange = { code = it.take(28).uppercase(); error = "" },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Recovery code") },
+            supportingText = { Text("Use the one-time code you saved earlier.") },
+            singleLine = true
+        )
+        Text("Reset your unlock credential", fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("pin" to "PIN", "password" to "Password", "pattern" to "Pattern").forEach { (value, label) ->
+                FilterChip(selected = type == value, onClick = {
+                    type = value
+                    first = ""
+                    second = ""
+                    error = ""
+                }, label = { Text(label) })
+            }
+        }
+        if (type == "pattern") {
+            Text("New pattern")
+            PatternPad(first) { first = it }
+            TextButton(onClick = { first = "" }) { Text("Clear pattern") }
+            Text("Confirm new pattern")
+            PatternPad(second) { second = it }
+            TextButton(onClick = { second = "" }) { Text("Clear confirmation") }
+        } else {
+            OutlinedTextField(
+                value = first,
+                onValueChange = {
+                    first = if (type == "pin") it.filter(Char::isDigit).take(8) else it.take(64)
+                    error = ""
+                },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(if (type == "pin") "New 4–8 digit PIN" else "New password (6+ characters)") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = if (type == "pin") KeyboardType.NumberPassword else KeyboardType.Password
+                )
+            )
+            OutlinedTextField(
+                value = second,
+                onValueChange = {
+                    second = if (type == "pin") it.filter(Char::isDigit).take(8) else it.take(64)
+                    error = ""
+                },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Confirm new credential") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation()
+            )
+        }
+        Button(
+            onClick = {
+                scope.launch {
+                    working = true
+                    error = ""
+                    try {
+                        val reset = onResetRecovery(code, type, first)
+                        if (reset) {
+                            code = ""
+                            first = ""
+                            second = ""
+                            error = ""
+                            open = false
+                        } else {
+                            code = ""
+                            error = "Recovery code is incorrect or has already been used."
+                        }
+                    } catch (_: Exception) {
+                        error = "Could not reset the credential. Please try again."
+                    } finally {
+                        working = false
+                    }
+                }
+            },
+            enabled = RecoveryCodeSecurity.isValid(code) && validCredential && matches && !working,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(if (working) "Resetting…" else "Verify code and reset credential")
+        }
+        if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
+        Text(
+            "A successful reset permanently consumes this recovery code. Create a new recovery code afterward.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    } else {
+        Text(
+            "Create a recovery code above before using recovery to reset your credential.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
 private fun SettingsScreen(
     settings: AppSettings,
     permissions: PermissionSnapshot,
@@ -763,7 +900,8 @@ private fun SettingsScreen(
     onUsage: () -> Unit,
     onOverlay: () -> Unit,
     onVerifyPrimary: suspend (String) -> Boolean,
-    onSaveRecovery: suspend (String) -> Unit
+    onSaveRecovery: suspend (String) -> Unit,
+    onResetRecovery: suspend (String, String, String) -> Boolean
 ) {
     Column(Modifier.fillMaxSize().padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -780,6 +918,7 @@ private fun SettingsScreen(
         Text("Monitoring: ${if (settings.monitoring) "On" else "Off"}")
         Text("Selected apps: ${settings.protectedPackages.size}")
         RecoveryCodeSettingsSection(settings, onVerifyPrimary, onSaveRecovery)
+        RecoveryCodeResetSection(settings, onResetRecovery)
         Divider()
         Text("Privacy", fontWeight = FontWeight.SemiBold)
         Text(
