@@ -20,6 +20,7 @@ import com.hardik.shieldlock.data.AppPreferences
 import com.hardik.shieldlock.data.AppSettings
 import com.hardik.shieldlock.security.CredentialRecord
 import com.hardik.shieldlock.security.CredentialSecurity
+import com.hardik.shieldlock.security.RecoveryCodeSecurity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -132,6 +133,24 @@ class UsageMonitorService : Service() {
                         AuthAttemptResult(false, (until - now).coerceAtLeast(0L))
                     }
                 }
+            },
+            verifyRecovery = { entered ->
+                val current = preferences.settings.first()
+                val now = System.currentTimeMillis()
+                if (current.lockUntilMillis > now) {
+                    AuthAttemptResult(false, current.lockUntilMillis - now)
+                } else if (
+                    RecoveryCodeSecurity.verify(entered, current.recoverySalt, current.recoveryVerifier)
+                ) {
+                    preferences.clearFailures()
+                    AuthAttemptResult(true)
+                } else {
+                    val until = preferences.recordFailure(now)
+                    AuthAttemptResult(false, (until - now).coerceAtLeast(0L))
+                }
+            },
+            resetCredential = { type, credential ->
+                preferences.replaceCredentialUsingRecovery(CredentialSecurity.create(type, credential))
             },
             onUnlock = {
                 unlockedPackage = packageName
