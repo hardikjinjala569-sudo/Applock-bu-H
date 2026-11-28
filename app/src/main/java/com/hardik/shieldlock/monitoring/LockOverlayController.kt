@@ -309,9 +309,14 @@ private fun LockSurface(
                             onClick = {
                                 scope.launch {
                                     busy = true
-                                    resetCredential(newType, newCredential)
-                                    busy = false
-                                    onUnlock()
+                                    try {
+                                        resetCredential(newType, newCredential)
+                                        onUnlock()
+                                    } catch (_: Exception) {
+                                        feedback = "Could not save the new credential. Please try again."
+                                    } finally {
+                                        busy = false
+                                    }
                                 }
                             }
                         ) { Text(if (busy) "Saving…" else "Save new credential") }
