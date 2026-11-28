@@ -29,6 +29,9 @@ data class AppSettings(
     val monitoring: Boolean = false,
     val biometricEnabled: Boolean = false,
     val gracePeriodSeconds: Int = 0,
+    val hapticEnabled: Boolean = true,
+    val soundEffectsEnabled: Boolean = false,
+    val reduceMotion: Boolean = false,
     val failures: Int = 0,
     val lockUntilMillis: Long = 0L,
     val recoverySalt: String = "",
@@ -56,6 +59,9 @@ class AppPreferences(context: Context) {
                 monitoring = prefs[Keys.MONITORING] ?: false,
                 biometricEnabled = prefs[Keys.BIOMETRIC_ENABLED] ?: false,
                 gracePeriodSeconds = (prefs[Keys.GRACE_PERIOD_SECONDS] ?: 0).coerceIn(0, 30),
+                hapticEnabled = prefs[Keys.HAPTIC_ENABLED] ?: true,
+                soundEffectsEnabled = prefs[Keys.SOUND_EFFECTS_ENABLED] ?: false,
+                reduceMotion = prefs[Keys.REDUCE_MOTION] ?: false,
                 failures = prefs[Keys.FAILURES] ?: 0,
                 lockUntilMillis = prefs[Keys.LOCK_UNTIL] ?: 0L,
                 recoverySalt = CredentialVault.decrypt(prefs[Keys.RECOVERY_SALT] ?: ""),
@@ -110,6 +116,9 @@ class AppPreferences(context: Context) {
     suspend fun setGracePeriodSeconds(value: Int) {
         store.edit { it[Keys.GRACE_PERIOD_SECONDS] = value.coerceIn(0, 30) }
     }
+    suspend fun setHapticEnabled(value: Boolean) { store.edit { it[Keys.HAPTIC_ENABLED] = value } }
+    suspend fun setSoundEffectsEnabled(value: Boolean) { store.edit { it[Keys.SOUND_EFFECTS_ENABLED] = value } }
+    suspend fun setReduceMotion(value: Boolean) { store.edit { it[Keys.REDUCE_MOTION] = value } }
 
     suspend fun clearFailures() {
         store.edit { it[Keys.FAILURES] = 0; it[Keys.LOCK_UNTIL] = 0L }
@@ -137,6 +146,9 @@ class AppPreferences(context: Context) {
         val MONITORING = booleanPreferencesKey("monitoring")
         val BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
         val GRACE_PERIOD_SECONDS = intPreferencesKey("grace_period_seconds")
+        val HAPTIC_ENABLED = booleanPreferencesKey("haptic_enabled")
+        val SOUND_EFFECTS_ENABLED = booleanPreferencesKey("sound_effects_enabled")
+        val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
         val FAILURES = intPreferencesKey("failures")
         val LOCK_UNTIL = longPreferencesKey("lock_until")
         val RECOVERY_SALT = stringPreferencesKey("recovery_salt")

@@ -5,6 +5,7 @@ import android.graphics.PixelFormat
 import android.os.Build
 import android.view.Gravity
 import android.view.WindowManager
+import android.view.SoundEffectConstants
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +40,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -86,6 +90,8 @@ class LockOverlayController(context: Context) {
                         credentialType = settings.credentialType,
                         style = settings.lockStyle,
                         recoveryAvailable = settings.recoveryConfigured,
+                        hapticEnabled = settings.hapticEnabled,
+                        soundEffectsEnabled = settings.soundEffectsEnabled,
                         biometricAvailable = biometricAvailable,
                         verify = verify,
                         verifyRecovery = verifyRecovery,
@@ -135,6 +141,8 @@ private fun LockSurface(
     credentialType: String,
     style: String,
     recoveryAvailable: Boolean,
+    hapticEnabled: Boolean,
+    soundEffectsEnabled: Boolean,
     biometricAvailable: Boolean,
     verify: suspend (String) -> AuthAttemptResult,
     verifyRecovery: suspend (String) -> AuthAttemptResult,
@@ -152,6 +160,12 @@ private fun LockSurface(
     var newCredential by remember { mutableStateOf("") }
     var confirmCredential by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val localView = LocalView.current
+    fun performSubmitFeedback() {
+        if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (soundEffectsEnabled) localView.playSoundEffect(SoundEffectConstants.CLICK)
+    }
     val background = when (style) {
         "AMOLED Black" -> Color.Black
         "Soft Pastel" -> Color(0xFFF2E9F7)
@@ -215,6 +229,7 @@ private fun LockSurface(
                             enabled = entered.isNotEmpty() && !busy,
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
+                                performSubmitFeedback()
                                 scope.launch {
                                     busy = true
                                     val result = verify(entered)
@@ -261,6 +276,7 @@ private fun LockSurface(
                             enabled = recoveryEntered.isNotBlank() && !busy,
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
+                                performSubmitFeedback()
                                 scope.launch {
                                     busy = true
                                     val result = verifyRecovery(recoveryEntered)

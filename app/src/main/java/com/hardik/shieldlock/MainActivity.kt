@@ -318,6 +318,9 @@ private fun ShieldLockRoot(preferences: AppPreferences) {
                             onTheme = { scope.launch { preferences.setTheme(it) } },
                             onBiometricEnabled = { scope.launch { preferences.setBiometricEnabled(it) } },
                             onGracePeriod = { scope.launch { preferences.setGracePeriodSeconds(it) } },
+                            onHapticEnabled = { scope.launch { preferences.setHapticEnabled(it) } },
+                            onSoundEffectsEnabled = { scope.launch { preferences.setSoundEffectsEnabled(it) } },
+                            onReduceMotion = { scope.launch { preferences.setReduceMotion(it) } },
                             onUsage = { openUsageSettings(context) },
                             onOverlay = { openOverlaySettings(context) },
                             onVerifyPrimary = { entered ->
@@ -1372,12 +1375,31 @@ private fun RecoveryCodeResetSection(
 }
 
 @Composable
+private fun SettingToggleRow(
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.SemiBold)
+            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
 private fun SettingsScreen(
     settings: AppSettings,
     permissions: PermissionSnapshot,
     onTheme: (String) -> Unit,
     onBiometricEnabled: (Boolean) -> Unit,
     onGracePeriod: (Int) -> Unit,
+    onHapticEnabled: (Boolean) -> Unit,
+    onSoundEffectsEnabled: (Boolean) -> Unit,
+    onReduceMotion: (Boolean) -> Unit,
     onUsage: () -> Unit,
     onOverlay: () -> Unit,
     onVerifyPrimary: suspend (String) -> Boolean,
@@ -1420,6 +1442,11 @@ private fun SettingsScreen(
                 )
             }
         }
+        Divider()
+        Text("Feedback & accessibility", fontWeight = FontWeight.SemiBold)
+        SettingToggleRow("Haptic feedback", "Vibrate gently when using the lock screen.", settings.hapticEnabled, onHapticEnabled)
+        SettingToggleRow("Sound effects", "Play a subtle system click when submitting unlock attempts.", settings.soundEffectsEnabled, onSoundEffectsEnabled)
+        SettingToggleRow("Reduce motion", "Keep ShieldLock feedback minimal and avoid optional motion effects.", settings.reduceMotion, onReduceMotion)
         Divider()
         Text("Permission diagnostics", fontWeight = FontWeight.SemiBold)
         PermissionRow("Usage Access", permissions.usageAccess, "Required for foreground detection", onUsage)
