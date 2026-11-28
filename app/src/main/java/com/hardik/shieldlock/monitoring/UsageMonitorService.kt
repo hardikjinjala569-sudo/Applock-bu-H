@@ -41,6 +41,8 @@ class UsageMonitorService : Service() {
     private lateinit var overlay: LockOverlayController
     private var lastTopPackage: String? = null
     private var unlockedPackage: String? = null
+    // Long.MAX_VALUE means the app is unlocked while foreground; grace starts on leaving it.
+    private var unlockedUntilMillis: Long = 0L
     // Keeps the just-authenticated app unlocked while the transparent prompt Activity returns.
     private var biometricReturnPackage: String? = null
     private var pendingBiometricPackage: String? = null
@@ -69,6 +71,7 @@ class UsageMonitorService : Service() {
                     val current = preferences.settings.first()
                     if (targetPackage in current.protectedPackages) {
                         unlockedPackage = targetPackage
+                        unlockedUntilMillis = Long.MAX_VALUE
                         biometricReturnPackage = targetPackage
                         pendingBiometricPackage = null
                         pendingBiometricChallenge = null
@@ -124,13 +127,23 @@ class UsageMonitorService : Service() {
 
             val topPackage = readForegroundPackage(usageStats)
             when {
-                topPackage == unlockedPackage -> biometricReturnPackage = null
+                topPackage == unlockedPackage -> {
+                    biometricReturnPackage = null
+                    unlockedUntilMillis = Long.MAX_VALUE
+                }
                 topPackage == packageName && biometricReturnPackage == unlockedPackage -> {
                     // The transparent biometric host is on top; wait for the protected app to resume.
                 }
                 else -> {
-                    unlockedPackage = null
-                    biometricReturnPackage = null
+                    if (unlockedPackage != null && unlockedUntilMillis == Long.MAX_VALUE) {
+                        unlockedUntilMillis = System.currentTimeMillis() +
+                            settings.gracePeriodSeconds * 1_000L
+                    }
+                    if (unlockedPackage != null && System.currentTimeMillis() >= unlockedUntilMillis) {
+                        unlockedPackage = null
+                        unlockedUntilMillis = 0L
+                        biometricReturnPackage = null
+                    }
                 }
             }
             if (topPackage.isNullOrBlank() || topPackage == packageName) {
@@ -226,6 +239,7 @@ class UsageMonitorService : Service() {
             },
             onUnlock = {
                 unlockedPackage = packageName
+                unlockedUntilMillis = Long.MAX_VALUE
                 biometricReturnPackage = null
                 pendingBiometricPackage = null
                 pendingBiometricChallenge = null

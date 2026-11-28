@@ -317,6 +317,7 @@ private fun ShieldLockRoot(preferences: AppPreferences) {
                             settings, permissions,
                             onTheme = { scope.launch { preferences.setTheme(it) } },
                             onBiometricEnabled = { scope.launch { preferences.setBiometricEnabled(it) } },
+                            onGracePeriod = { scope.launch { preferences.setGracePeriodSeconds(it) } },
                             onUsage = { openUsageSettings(context) },
                             onOverlay = { openOverlaySettings(context) },
                             onVerifyPrimary = { entered ->
@@ -1376,6 +1377,7 @@ private fun SettingsScreen(
     permissions: PermissionSnapshot,
     onTheme: (String) -> Unit,
     onBiometricEnabled: (Boolean) -> Unit,
+    onGracePeriod: (Int) -> Unit,
     onUsage: () -> Unit,
     onOverlay: () -> Unit,
     onVerifyPrimary: suspend (String) -> Boolean,
@@ -1400,6 +1402,22 @@ private fun SettingsScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("System", "Light", "Dark", "AMOLED").forEach {
                 FilterChip(selected = settings.theme == it, onClick = { onTheme(it) }, label = { Text(it) })
+            }
+        }
+        Divider()
+        Text("App unlock behavior", fontWeight = FontWeight.SemiBold)
+        Text(
+            "After you unlock an app, choose how long it can remain unlocked after you leave it. Each app has its own session; unlocking one app does not unlock another.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(0, 5, 10, 15, 30).forEach { seconds ->
+                FilterChip(
+                    selected = settings.gracePeriodSeconds == seconds,
+                    onClick = { onGracePeriod(seconds) },
+                    label = { Text(if (seconds == 0) "Immediate" else "${seconds}s") }
+                )
             }
         }
         Divider()

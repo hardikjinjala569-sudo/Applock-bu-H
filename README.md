@@ -14,6 +14,7 @@ A local-first Android app locker for personal use. ShieldLock lets the device ow
 - Owner-started foreground monitoring service, ongoing notification, visible status and emergency pause.
 - Light, dark and AMOLED appearance choices plus lock-surface style presets.
 - Progressive retry delays after incorrect credentials.
+- Per-app unlock grace period: immediately re-lock on leaving an app, or keep that same app unlocked for 5, 10, 15 or 30 seconds. Other protected apps still require their own authentication.
 
 ## Requirements and permissions
 
@@ -32,7 +33,7 @@ ShieldLock is a best-effort app-lock utility, not an Android system lock screen 
 - App-lock enforcement depends on Usage Access, overlay access, service execution and OEM background policies.
 - ShieldLock uses its own clearly identified overlay; it does not impersonate Android system UI or misuse Accessibility.
 - The pattern credential is entered by tapping a 3×3 node sequence, not by drawing a continuous path.
-- Scheduled windows, custom wallpapers and advanced lock-screen customization are not implemented.
+- Scheduled protection windows, custom wallpapers and advanced lock-screen customization are not implemented.
 - Physical-device validation and OEM-specific behavior remain follow-up work.
 
 ## Build locally

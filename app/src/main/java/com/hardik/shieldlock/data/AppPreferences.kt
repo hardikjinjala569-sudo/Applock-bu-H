@@ -28,6 +28,7 @@ data class AppSettings(
     val lockStyle: String = "Classic PIN",
     val monitoring: Boolean = false,
     val biometricEnabled: Boolean = false,
+    val gracePeriodSeconds: Int = 0,
     val failures: Int = 0,
     val lockUntilMillis: Long = 0L,
     val recoverySalt: String = "",
@@ -54,6 +55,7 @@ class AppPreferences(context: Context) {
                 lockStyle = prefs[Keys.STYLE] ?: "Classic PIN",
                 monitoring = prefs[Keys.MONITORING] ?: false,
                 biometricEnabled = prefs[Keys.BIOMETRIC_ENABLED] ?: false,
+                gracePeriodSeconds = (prefs[Keys.GRACE_PERIOD_SECONDS] ?: 0).coerceIn(0, 30),
                 failures = prefs[Keys.FAILURES] ?: 0,
                 lockUntilMillis = prefs[Keys.LOCK_UNTIL] ?: 0L,
                 recoverySalt = CredentialVault.decrypt(prefs[Keys.RECOVERY_SALT] ?: ""),
@@ -105,6 +107,9 @@ class AppPreferences(context: Context) {
     suspend fun setLockStyle(value: String) { store.edit { it[Keys.STYLE] = value } }
     suspend fun setMonitoring(value: Boolean) { store.edit { it[Keys.MONITORING] = value } }
     suspend fun setBiometricEnabled(value: Boolean) { store.edit { it[Keys.BIOMETRIC_ENABLED] = value } }
+    suspend fun setGracePeriodSeconds(value: Int) {
+        store.edit { it[Keys.GRACE_PERIOD_SECONDS] = value.coerceIn(0, 30) }
+    }
 
     suspend fun clearFailures() {
         store.edit { it[Keys.FAILURES] = 0; it[Keys.LOCK_UNTIL] = 0L }
@@ -131,6 +136,7 @@ class AppPreferences(context: Context) {
         val STYLE = stringPreferencesKey("lock_style")
         val MONITORING = booleanPreferencesKey("monitoring")
         val BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
+        val GRACE_PERIOD_SECONDS = intPreferencesKey("grace_period_seconds")
         val FAILURES = intPreferencesKey("failures")
         val LOCK_UNTIL = longPreferencesKey("lock_until")
         val RECOVERY_SALT = stringPreferencesKey("recovery_salt")
