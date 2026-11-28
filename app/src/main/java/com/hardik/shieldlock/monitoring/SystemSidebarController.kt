@@ -150,7 +150,7 @@ class SystemSidebarController(context: Context) {
         }
         sheet.addView(close, matchWrap())
         val search = EditText(appContext).apply {
-            hint = "Search installed apps"
+            this.hint = "Search installed apps"
             setSingleLine(true)
             textSize = 14f
             setTextColor(Color.WHITE)
