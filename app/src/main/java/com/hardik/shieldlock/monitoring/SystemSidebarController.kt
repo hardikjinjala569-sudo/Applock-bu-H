@@ -62,7 +62,7 @@ class SystemSidebarController(context: Context) {
                         MotionEvent.ACTION_MOVE -> {
                             val delta = (event.rawY - downY).toInt()
                             val horizontal = event.rawX - downX
-                            if (horizontal > dp(18)) {
+                            if (horizontal > dp(18).toFloat()) {
                                 moved = true
                                 openedBySwipe = true
                             }
@@ -208,13 +208,18 @@ class SystemSidebarController(context: Context) {
             minWidth = 0
             minimumWidth = 0
             setPadding(dp(4), 0, dp(4), 0)
-            setOnClickListener { closePanel(); action() }
+            setOnClickListener { action() }
         }
 
     private enum class LaunchMode { NORMAL, SPLIT, FLOAT }
 
     private fun launch(packageName: String, mode: LaunchMode) {
-        val intent = appContext.packageManager.getLaunchIntentForPackage(packageName) ?: return
+        val intent = appContext.packageManager.getLaunchIntentForPackage(packageName)
+        if (intent == null) {
+            closePanel()
+            Toast.makeText(appContext, "This app cannot be opened.", Toast.LENGTH_LONG).show()
+            return
+        }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val options = ActivityOptions.makeBasic()
         when (mode) {
@@ -231,7 +236,19 @@ class SystemSidebarController(context: Context) {
                 options.setLaunchBounds(Rect(width / 5, height / 5, width * 4 / 5, height * 4 / 5))
             }
         }
-        runCatching { appContext.startActivity(intent, options.toBundle()) }
+        val launchResult = runCatching {
+            // Launch while the user-visible overlay is still open; then dismiss it.
+            appContext.startActivity(intent, options.toBundle())
+        }
+        closePanel()
+        launchResult.onFailure {
+            val message = when (mode) {
+                LaunchMode.SPLIT -> "Android could not start Split Screen on this device or for this app."
+                LaunchMode.FLOAT -> "This phone did not allow a floating-window launch."
+                LaunchMode.NORMAL -> "Android could not open this app."
+            }
+            Toast.makeText(appContext, message, Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun closePanel() {
