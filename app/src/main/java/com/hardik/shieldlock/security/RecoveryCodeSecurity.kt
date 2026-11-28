@@ -20,12 +20,20 @@ object RecoveryCodeSecurity {
     fun normalize(code: String): String =
         code.uppercase(Locale.ROOT).filterNot { it == '-' || it.isWhitespace() }
 
-    fun createRecord(code: String): CredentialRecord =
-        CredentialSecurity.create("recovery", normalize(code))
+    fun isValid(code: String): Boolean {
+        val normalized = normalize(code)
+        return normalized.length == CODE_LENGTH && normalized.all { it in ALPHABET }
+    }
+
+    fun createRecord(code: String): CredentialRecord {
+        val normalized = normalize(code)
+        require(isValid(normalized)) { "Recovery code must contain exactly 20 valid characters." }
+        return CredentialSecurity.create("recovery", normalized)
+    }
 
     fun verify(code: String, saltBase64: String, verifierBase64: String): Boolean {
         val normalized = normalize(code)
-        if (normalized.length != CODE_LENGTH || normalized.any { it !in ALPHABET }) return false
+        if (!isValid(normalized)) return false
         return CredentialSecurity.verify(
             normalized,
             CredentialRecord("recovery", saltBase64, verifierBase64)
