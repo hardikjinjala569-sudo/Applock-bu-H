@@ -151,7 +151,7 @@ class UsageMonitorService : Service() {
             packageManager.getApplicationLabel(packageManager.getApplicationInfo(packageName, 0)).toString()
         }.getOrDefault("Selected app")
 
-        val biometricAvailable = runCatching {
+        val biometricAvailable = settings.biometricEnabled && runCatching {
             BiometricManager.from(this).canAuthenticate(
                 BiometricManager.Authenticators.BIOMETRIC_STRONG
             ) == BiometricManager.BIOMETRIC_SUCCESS
