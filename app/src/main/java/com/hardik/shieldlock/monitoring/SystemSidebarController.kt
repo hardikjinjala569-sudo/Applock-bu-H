@@ -169,17 +169,30 @@ class SystemSidebarController(context: Context) {
             .split("|")
             .filter { it.isNotBlank() }
         val recentRank = recentPackages.withIndex().associate { it.value to it.index }
-        val orderedApps = apps.sortedWith(
-            compareBy<InstalledApp> { recentRank[it.packageName] ?: Int.MAX_VALUE }
-                .thenBy { it.label.lowercase() }
-        )
+        val pinnedPackages = appContext.getSharedPreferences("sidebar_pinned_apps", Context.MODE_PRIVATE)
+            .getStringSet("packages", emptySet())
+            .orEmpty()
+            .toMutableSet()
         fun renderApps(query: String) {
             list.removeAllViews()
+            val orderedApps = apps.sortedWith(
+                compareBy<InstalledApp> { if (it.packageName in pinnedPackages) 0 else 1 }
+                    .thenBy { recentRank[it.packageName] ?: Int.MAX_VALUE }
+                    .thenBy { it.label.lowercase() }
+            )
             val filtered = orderedApps.filter {
                 it.label.contains(query, ignoreCase = true) ||
                     it.packageName.contains(query, ignoreCase = true)
             }
-            filtered.forEach { app -> list.addView(appRow(app)) }
+            filtered.forEach { app ->
+                list.addView(appRow(app, app.packageName in pinnedPackages) { shouldPin ->
+                    if (shouldPin) pinnedPackages.add(app.packageName)
+                    else pinnedPackages.remove(app.packageName)
+                    appContext.getSharedPreferences("sidebar_pinned_apps", Context.MODE_PRIVATE)
+                        .edit().putStringSet("packages", pinnedPackages.toSet()).apply()
+                    renderApps(query)
+                })
+            }
             if (filtered.isEmpty()) {
                 list.addView(TextView(appContext).apply {
                     text = if (apps.isEmpty()) "No launchable apps found." else "No matching apps."
@@ -212,7 +225,7 @@ class SystemSidebarController(context: Context) {
         runCatching { windowManager.addView(root, params); panel = root }
     }
 
-    private fun appRow(app: InstalledApp): View {
+    private fun appRow(app: InstalledApp, pinned: Boolean, onPinToggle: (Boolean) -> Unit): View {
         val row = LinearLayout(appContext).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -235,6 +248,11 @@ class SystemSidebarController(context: Context) {
         buttons.addView(actionButton("Open") { launch(app.packageName, LaunchMode.NORMAL) })
         buttons.addView(actionButton("Split") { launch(app.packageName, LaunchMode.SPLIT) })
         buttons.addView(actionButton("Float") { launch(app.packageName, LaunchMode.FLOAT) })
+        buttons.addView(actionButton(if (pinned) "★" else "☆") {
+            onPinToggle(!pinned)
+        }.apply {
+            contentDescription = if (pinned) "Unpin ${app.label}" else "Pin ${app.label}"
+        })
         actions.addView(buttons)
         row.addView(actions, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         return row
