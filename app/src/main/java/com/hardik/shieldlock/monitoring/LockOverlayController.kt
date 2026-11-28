@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.ViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
 import com.hardik.shieldlock.data.AppSettings
 import kotlinx.coroutines.launch
 
@@ -72,7 +72,7 @@ class LockOverlayController(context: Context) {
             val owner = OverlayLifecycleOwner()
             owner.lifecycle.currentState = Lifecycle.State.CREATED
             val view = ComposeView(appContext)
-            ViewTreeLifecycleOwner.set(view, owner)
+            view.setViewTreeLifecycleOwner(owner)
             view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             view.setContent {
                 MaterialTheme {
