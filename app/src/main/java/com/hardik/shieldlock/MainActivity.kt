@@ -135,9 +135,20 @@ private fun ShieldLockRoot(preferences: AppPreferences) {
         ActivityResultContracts.RequestPermission()
     ) { permissions = PermissionSnapshot.read(context) }
 
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, tab) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) permissions = PermissionSnapshot.read(context)
+            if (event == Lifecycle.Event.ON_RESUME) {
+                permissions = PermissionSnapshot.read(context)
+                // Refresh the launcher catalog after returning from Settings or another app.
+                // This also picks up apps installed or removed while ShieldLock was paused.
+                if (tab == 1) {
+                    scope.launch {
+                        apps = withContext(Dispatchers.IO) {
+                            AppCatalog(context.applicationContext).loadLaunchableUserApps()
+                        }
+                    }
+                }
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
