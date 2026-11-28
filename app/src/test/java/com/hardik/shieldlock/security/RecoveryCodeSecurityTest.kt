@@ -19,6 +19,18 @@ class RecoveryCodeSecurityTest {
         assertTrue(RecoveryCodeSecurity.verify(code.replace("-", ""), record.saltBase64, record.verifierBase64))
     }
 
+    @Test fun recordCreationRejectsMalformedRecoveryCodes() {
+        assertFalse(RecoveryCodeSecurity.isValid("short"))
+        assertFalse(RecoveryCodeSecurity.isValid("AAAA-BBBB-CCCC-DDDD-EEEE!"))
+        assertTrue(RecoveryCodeSecurity.isValid("abcd-efgh-jkmn-pqrs-2345"))
+        try {
+            RecoveryCodeSecurity.createRecord("not-valid")
+            throw AssertionError("Expected malformed recovery code to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected: invalid input must never produce an unusable recovery verifier.
+        }
+    }
+
     @Test fun incorrectOrMalformedRecoveryCodeIsRejected() {
         val record = RecoveryCodeSecurity.createRecord(RecoveryCodeSecurity.generate())
         assertFalse(RecoveryCodeSecurity.verify("AAAA-BBBB-CCCC-DDDD-EEEE", record.saltBase64, record.verifierBase64))
