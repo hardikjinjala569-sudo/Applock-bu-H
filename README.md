@@ -2,57 +2,55 @@
 
 A local-first Android app locker for personal use. ShieldLock lets the device owner choose launcher-visible apps and place its own authentication surface over them when Android permits.
 
-## Scope and honest limitations
-
-ShieldLock is a best-effort app-lock utility, not an Android system lock screen or a Device Owner application. Android and OEM power-management rules may delay or stop usage monitoring, restrict overlays, or allow bypass through Settings, force-stop, uninstall, safe mode, another profile, or reboot. Do not use it as a substitute for the phone's screen lock.
-
 ## MVP capabilities
 
 - Native Kotlin, Android Gradle Plugin, Jetpack Compose and Material 3.
-- Local credential verifier using salted PBKDF2-HMAC-SHA256; salt and verifier are encrypted at rest with AES-GCM using a non-exportable Android Keystore key. The raw credential is never persisted.
-- PIN, password and 3×3 pattern credential flows.
-- A searchable list of launchable apps, with protected-app selection stored locally.
-- Explicit Usage Access and overlay permission setup.
-- User-started monitoring service with an ongoing notification and visible status.
-- A recognizable ShieldLock overlay for protected packages.
+- PIN, password and 3×3 tapped-node pattern credentials.
+- Salted PBKDF2-HMAC-SHA256 credential verifiers; newly saved salt and verifier are encrypted at rest with AES-GCM using a non-exportable Android Keystore key. Raw credentials are never persisted.
+- One-time recovery codes: a high-entropy code is shown to the owner while only a salted verifier is stored. Recovery verification can replace the primary credential and consumes the code.
+- Optional Android system biometric unlock using AndroidX BiometricPrompt with the strong-biometric authenticator; the normal ShieldLock credential remains the fallback.
+- Searchable launcher-visible app list and locally stored protected-app selection.
+- Explicit Usage Access and Display over other apps permission setup.
+- Owner-started foreground monitoring service, ongoing notification, visible status and emergency pause.
 - Light, dark and AMOLED appearance choices plus lock-surface style presets.
-- Emergency pause from the dashboard and recovery guidance.
+- Progressive retry delays after incorrect credentials.
 
 ## Requirements and permissions
 
 - Android 8.0 (API 26) or newer.
-- Usage Access (PACKAGE_USAGE_STATS): used only to identify the foreground package.
+- Usage Access (PACKAGE_USAGE_STATS): used to identify the foreground package.
 - Display over other apps (SYSTEM_ALERT_WINDOW): required to place ShieldLock's own lock surface above a selected app.
-- Notifications: used to show an understandable monitoring notification (Android 13+ runtime permission).
+- Notifications: used for the monitoring notification (Android 13+ runtime permission).
 - No account, server, analytics, advertising SDK or Internet permission.
 
-The monitor is started by the owner from the app. Device/OEM behavior can still affect reliability. ShieldLock excludes itself and key system/recovery flows from the protected-app picker.
+Biometric unlock is optional and appears only when Android reports an enrolled strong biometric is available. Device/OEM behavior may restrict launching the system prompt from the overlay flow; test on the target device and use the ShieldLock credential if biometric unlock is unavailable.
+
+## Honest limitations
+
+ShieldLock is a best-effort app-lock utility, not an Android system lock screen or a Device Owner application. Android and OEM power-management rules may delay or stop usage monitoring, restrict overlays or foreground activity launches, or allow bypass through Settings, force-stop, uninstall, safe mode, another profile or reboot. Do not use it as a substitute for the phone's screen lock.
+
+- App-lock enforcement depends on Usage Access, overlay access, service execution and OEM background policies.
+- ShieldLock uses its own clearly identified overlay; it does not impersonate Android system UI or misuse Accessibility.
+- The pattern credential is entered by tapping a 3×3 node sequence, not by drawing a continuous path.
+- Scheduled windows, custom wallpapers and advanced lock-screen customization are not implemented.
+- Physical-device validation and OEM-specific behavior remain follow-up work.
 
 ## Build locally
 
 1. Install Android Studio with Android SDK Platform 37 and JDK 17.
 2. Open the repository in Android Studio, or run:
 
-   ./gradlew --no-daemon testDebugUnitTest lint assembleDebug
+   `./gradlew --no-daemon testDebugUnitTest lint assembleDebug`
 
-3. Install app/build/outputs/apk/debug/app-debug.apk on an Android device.
+3. Install `app/build/outputs/apk/debug/app-debug.apk` on an Android device.
 
 ## GitHub Actions APK
 
-Every push to main, pull request, or manual workflow_dispatch runs Android Debug APK. On a successful run, open the repository's Actions tab, select the run, and download the shieldlock-debug-<run number> artifact. The artifact contains only the debug APK and is retained for 3 days. Debug APKs are for testing and are not Play Store releases.
+Every push, pull request or manual workflow dispatch runs the Android Debug APK workflow. On a successful run, open the repository's Actions tab, select the run and download the `shieldlock-debug-<run number>` artifact. The artifact contains the debug APK only and is retained for 3 days. Debug APKs are for testing and are not Play Store releases.
 
 ## Privacy
 
-The app stores its configuration and protected-app selection on the device. Credentials are represented by a salted PBKDF2 verifier, not plaintext. The verifier material is protected at rest with Android Keystore AES-GCM encryption for newly saved credentials. No credential or usage data is transmitted by ShieldLock. Android system permissions and the local monitoring service are visible to the owner.
-
-## Known limitations
-
-- App-lock enforcement depends on Usage Access, overlay access, service execution, and OEM background policies.
-- Android may restrict foreground activity launches and overlay behavior. The app uses its own overlay instead of trying to impersonate a system lock screen.
-- The pattern lock is a convenience credential and should not be treated as a replacement for the device's system authentication.
-- The pattern credential is currently entered by tapping a 3×3 node sequence, not by drawing a continuous path.
-- Biometric unlock, recovery codes, scheduled windows, custom wallpapers, advanced lock-screen customization and change-credential flows are not included in this first MVP.
-- Physical-device validation and OEM-specific behavior remain follow-up work.
+Configuration, protected-app selection and credential verifiers stay on the device. Credentials are represented by salted PBKDF2 verifiers, not plaintext. Newly saved verifier material is protected at rest with Android Keystore AES-GCM encryption. No credential or usage data is transmitted by ShieldLock. Android system permissions and the local monitoring service are visible to the owner.
 
 ## License
 
