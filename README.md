@@ -9,7 +9,7 @@ ShieldLock is a best-effort app-lock utility, not an Android system lock screen 
 ## MVP capabilities
 
 - Native Kotlin, Android Gradle Plugin, Jetpack Compose and Material 3.
-- Local credential verifier using salted PBKDF2-HMAC-SHA256; the raw credential is never persisted.
+- Local credential verifier using salted PBKDF2-HMAC-SHA256; salt and verifier are encrypted at rest with AES-GCM using a non-exportable Android Keystore key. The raw credential is never persisted.
 - PIN, password and 3×3 pattern credential flows.
 - A searchable list of launchable apps, with protected-app selection stored locally.
 - Explicit Usage Access and overlay permission setup.
@@ -43,7 +43,7 @@ Every push to main, pull request, or manual workflow_dispatch runs Android Debug
 
 ## Privacy
 
-The app stores its configuration and protected-app selection on the device. Credentials are represented by a salted verifier, not plaintext. No credential or usage data is transmitted by ShieldLock. Android system permissions and the local monitoring service are visible to the owner.
+The app stores its configuration and protected-app selection on the device. Credentials are represented by a salted PBKDF2 verifier, not plaintext. The verifier material is protected at rest with Android Keystore AES-GCM encryption for newly saved credentials. No credential or usage data is transmitted by ShieldLock. Android system permissions and the local monitoring service are visible to the owner.
 
 ## Known limitations
 
