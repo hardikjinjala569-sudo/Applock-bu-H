@@ -6,6 +6,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import androidx.biometric.BiometricManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
@@ -32,6 +33,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import java.util.UUID
 
 class UsageMonitorService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -39,6 +41,10 @@ class UsageMonitorService : Service() {
     private lateinit var overlay: LockOverlayController
     private var lastTopPackage: String? = null
     private var unlockedPackage: String? = null
+    // Keeps the just-authenticated app unlocked while the transparent prompt Activity returns.
+    private var biometricReturnPackage: String? = null
+    private var pendingBiometricPackage: String? = null
+    private var pendingBiometricChallenge: String? = null
     private var lastEventTime = 0L
     private var initializedEvents = false
     private var monitorStarted = false
@@ -51,6 +57,27 @@ class UsageMonitorService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_BIOMETRIC_AUTHENTICATED) {
+            val targetPackage = intent.getStringExtra(EXTRA_BIOMETRIC_PACKAGE)
+            val challenge = intent.getStringExtra(EXTRA_BIOMETRIC_CHALLENGE)
+            if (
+                !targetPackage.isNullOrBlank() &&
+                targetPackage == pendingBiometricPackage &&
+                challenge == pendingBiometricChallenge
+            ) {
+                serviceScope.launch {
+                    val current = preferences.settings.first()
+                    if (targetPackage in current.protectedPackages) {
+                        unlockedPackage = targetPackage
+                        biometricReturnPackage = targetPackage
+                        pendingBiometricPackage = null
+                        pendingBiometricChallenge = null
+                        overlay.hide()
+                    }
+                }
+            }
+            return START_NOT_STICKY
+        }
         if (intent?.action == ACTION_STOP) {
             serviceScope.launch {
                 preferences.setMonitoring(false)
@@ -96,7 +123,16 @@ class UsageMonitorService : Service() {
             }
 
             val topPackage = readForegroundPackage(usageStats)
-            if (topPackage != unlockedPackage) unlockedPackage = null
+            when {
+                topPackage == unlockedPackage -> biometricReturnPackage = null
+                topPackage == packageName && biometricReturnPackage == unlockedPackage -> {
+                    // The transparent biometric host is on top; wait for the protected app to resume.
+                }
+                else -> {
+                    unlockedPackage = null
+                    biometricReturnPackage = null
+                }
+            }
             if (topPackage.isNullOrBlank() || topPackage == packageName) {
                 overlay.hide()
             } else if (topPackage in settings.protectedPackages) {
@@ -114,6 +150,12 @@ class UsageMonitorService : Service() {
         val label = runCatching {
             packageManager.getApplicationLabel(packageManager.getApplicationInfo(packageName, 0)).toString()
         }.getOrDefault("Selected app")
+
+        val biometricAvailable = runCatching {
+            BiometricManager.from(this).canAuthenticate(
+                BiometricManager.Authenticators.BIOMETRIC_STRONG
+            ) == BiometricManager.BIOMETRIC_SUCCESS
+        }.getOrDefault(false)
 
         val displayed = overlay.show(
             packageName = packageName,
@@ -156,8 +198,37 @@ class UsageMonitorService : Service() {
                 val record = withContext(Dispatchers.Default) { CredentialSecurity.create(type, credential) }
                 preferences.replaceCredentialUsingRecovery(record)
             },
+            biometricAvailable = biometricAvailable,
+            onBiometricUnlock = {
+                val challenge = UUID.randomUUID().toString()
+                pendingBiometricPackage = packageName
+                pendingBiometricChallenge = challenge
+                overlay.hide()
+                try {
+                    startActivity(
+                        Intent(this, BiometricPromptActivity::class.java).apply {
+                            addFlags(
+                                Intent.FLAG_ACTIVITY_NEW_TASK or
+                                    Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
+                                    Intent.FLAG_ACTIVITY_NO_ANIMATION
+                            )
+                            putExtra(BiometricPromptActivity.EXTRA_TARGET_PACKAGE, packageName)
+                            putExtra(BiometricPromptActivity.EXTRA_APP_LABEL, label)
+                            putExtra(BiometricPromptActivity.EXTRA_CHALLENGE, challenge)
+                        }
+                    )
+                } catch (_: Exception) {
+                    if (pendingBiometricChallenge == challenge) {
+                        pendingBiometricPackage = null
+                        pendingBiometricChallenge = null
+                    }
+                }
+            },
             onUnlock = {
                 unlockedPackage = packageName
+                biometricReturnPackage = null
+                pendingBiometricPackage = null
+                pendingBiometricChallenge = null
                 overlay.hide()
             }
         )
@@ -237,6 +308,10 @@ class UsageMonitorService : Service() {
 
     companion object {
         const val ACTION_STOP = "com.hardik.shieldlock.action.STOP_MONITORING"
+        const val ACTION_BIOMETRIC_AUTHENTICATED =
+            "com.hardik.shieldlock.action.BIOMETRIC_AUTHENTICATED"
+        const val EXTRA_BIOMETRIC_PACKAGE = "com.hardik.shieldlock.extra.BIOMETRIC_PACKAGE"
+        const val EXTRA_BIOMETRIC_CHALLENGE = "com.hardik.shieldlock.extra.BIOMETRIC_CHALLENGE"
         private const val CHANNEL_ID = "shieldlock_monitoring"
         private const val NOTIFICATION_ID = 4721
         private const val POLL_INTERVAL_MS = 900L

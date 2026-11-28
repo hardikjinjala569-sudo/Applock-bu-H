@@ -32,6 +32,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".monitoring.BiometricPromptActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity="com.hardik.shieldlock.biometric"
+            android:theme="@style/Theme.ShieldLock.BiometricPrompt" />
         <service
             android:name=".monitoring.UsageMonitorService"
             android:exported="false"

@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +67,8 @@ class LockOverlayController(context: Context) {
         verify: suspend (String) -> AuthAttemptResult,
         verifyRecovery: suspend (String) -> AuthAttemptResult,
         resetCredential: suspend (String, String) -> Unit,
+        biometricAvailable: Boolean,
+        onBiometricUnlock: () -> Unit,
         onUnlock: () -> Unit
     ): Boolean {
         if (showingPackage == packageName) return true
@@ -78,7 +81,18 @@ class LockOverlayController(context: Context) {
             view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             view.setContent {
                 MaterialTheme {
-                    LockSurface(appLabel, settings.credentialType, settings.lockStyle, settings.recoveryConfigured, verify, verifyRecovery, resetCredential, onUnlock)
+                    LockSurface(
+                        appLabel = appLabel,
+                        credentialType = settings.credentialType,
+                        style = settings.lockStyle,
+                        recoveryAvailable = settings.recoveryConfigured,
+                        biometricAvailable = biometricAvailable,
+                        verify = verify,
+                        verifyRecovery = verifyRecovery,
+                        resetCredential = resetCredential,
+                        onBiometricUnlock = onBiometricUnlock,
+                        onUnlock = onUnlock
+                    )
                 }
             }
             val overlayType = if (Build.VERSION.SDK_INT >= 26) {
@@ -121,9 +135,11 @@ private fun LockSurface(
     credentialType: String,
     style: String,
     recoveryAvailable: Boolean,
+    biometricAvailable: Boolean,
     verify: suspend (String) -> AuthAttemptResult,
     verifyRecovery: suspend (String) -> AuthAttemptResult,
     resetCredential: suspend (String, String) -> Unit,
+    onBiometricUnlock: () -> Unit,
     onUnlock: () -> Unit
 ) {
     var entered by remember(appLabel) { mutableStateOf("") }
@@ -212,6 +228,15 @@ private fun LockSurface(
                                 }
                             }
                         ) { Text(if (busy) "Checking…" else "Unlock") }
+                        if (biometricAvailable) {
+                            TextButton(
+                                onClick = onBiometricUnlock,
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Unlock with biometrics")
+                            }
+                        }
                         if (recoveryAvailable) {
                             Text(
                                 "Forgot your credential? Use recovery code",
