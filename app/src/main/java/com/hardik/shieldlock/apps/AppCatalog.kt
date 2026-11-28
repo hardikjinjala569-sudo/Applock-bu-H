@@ -44,5 +44,11 @@ class AppCatalog(private val context: Context) {
             name.startsWith("com.android.permissioncontroller") ||
             name.startsWith("com.google.android.permissioncontroller") ||
             name == "com.google.android.dialer" ||
-            name == "com.android.phone"
+            name == "com.android.phone" ||
+            name == "com.android.intentresolver" ||
+            name == "com.android.packageinstaller" ||
+            name == "com.google.android.packageinstaller" ||
+            name == "com.android.documentsui" ||
+            name == "com.google.android.apps.nexuslauncher" ||
+            name == "com.android.launcher3"
 }
