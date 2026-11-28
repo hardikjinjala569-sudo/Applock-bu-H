@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.hardik.shieldlock.security.CredentialRecord
+import com.hardik.shieldlock.security.CredentialVault
 import com.hardik.shieldlock.security.RetryPolicy
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
@@ -41,8 +42,8 @@ class AppPreferences(context: Context) {
             AppSettings(
                 configured = prefs[Keys.CONFIGURED] ?: false,
                 credentialType = prefs[Keys.CREDENTIAL_TYPE] ?: "pin",
-                salt = prefs[Keys.SALT] ?: "",
-                verifier = prefs[Keys.VERIFIER] ?: "",
+                salt = CredentialVault.decrypt(prefs[Keys.SALT] ?: ""),
+                verifier = CredentialVault.decrypt(prefs[Keys.VERIFIER] ?: ""),
                 protectedPackages = prefs[Keys.PROTECTED] ?: emptySet(),
                 theme = prefs[Keys.THEME] ?: "System",
                 lockStyle = prefs[Keys.STYLE] ?: "Classic PIN",
@@ -56,8 +57,8 @@ class AppPreferences(context: Context) {
         store.edit { prefs ->
             prefs[Keys.CONFIGURED] = true
             prefs[Keys.CREDENTIAL_TYPE] = record.type
-            prefs[Keys.SALT] = record.saltBase64
-            prefs[Keys.VERIFIER] = record.verifierBase64
+            prefs[Keys.SALT] = CredentialVault.encrypt(record.saltBase64)
+            prefs[Keys.VERIFIER] = CredentialVault.encrypt(record.verifierBase64)
             prefs[Keys.FAILURES] = 0
             prefs[Keys.LOCK_UNTIL] = 0L
         }
