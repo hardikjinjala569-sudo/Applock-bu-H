@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 
 class UsageMonitorService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -125,7 +126,7 @@ class UsageMonitorService : Service() {
                     AuthAttemptResult(false, current.lockUntilMillis - now)
                 } else {
                     val record = CredentialRecord(current.credentialType, current.salt, current.verifier)
-                    if (CredentialSecurity.verify(entered, record)) {
+                    if (withContext(Dispatchers.Default) { CredentialSecurity.verify(entered, record) }) {
                         preferences.clearFailures()
                         AuthAttemptResult(true)
                     } else {
@@ -140,7 +141,9 @@ class UsageMonitorService : Service() {
                 if (current.lockUntilMillis > now) {
                     AuthAttemptResult(false, current.lockUntilMillis - now)
                 } else if (
-                    RecoveryCodeSecurity.verify(entered, current.recoverySalt, current.recoveryVerifier)
+                    withContext(Dispatchers.Default) {
+                        RecoveryCodeSecurity.verify(entered, current.recoverySalt, current.recoveryVerifier)
+                    }
                 ) {
                     preferences.clearFailures()
                     AuthAttemptResult(true)
@@ -150,7 +153,8 @@ class UsageMonitorService : Service() {
                 }
             },
             resetCredential = { type, credential ->
-                preferences.replaceCredentialUsingRecovery(CredentialSecurity.create(type, credential))
+                val record = withContext(Dispatchers.Default) { CredentialSecurity.create(type, credential) }
+                preferences.replaceCredentialUsingRecovery(record)
             },
             onUnlock = {
                 unlockedPackage = packageName
