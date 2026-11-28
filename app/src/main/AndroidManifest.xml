@@ -17,7 +17,7 @@
     </queries>
     <application
         android:allowBackup="false"
-        android:icon="@android:drawable/ic_lock_lock"
+        android:icon="@drawable/ic_shield_lock"
         android:label="ShieldLock"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
