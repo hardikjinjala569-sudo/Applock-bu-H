@@ -585,14 +585,16 @@ private fun StylesScreen(selected: String, onSelect: (String) -> Unit) {
         "Classic PIN", "Minimal PIN", "Glass", "AMOLED Black", "Gradient Flow",
         "Neon Cyber", "Material Clean", "Soft Pastel", "Midnight Premium", "Nature Calm", "Pattern Focus"
     )
+    var previewStyle by rememberSaveable { mutableStateOf<String?>(null) }
+
     Column(Modifier.fillMaxSize().padding(top = 18.dp)) {
         Text("Lock style", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text("Choose an original lock-surface theme.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Preview a style before applying it to your lock screen.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(12.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(styles) { style ->
                 Card(
-                    Modifier.fillMaxWidth().clickable { onSelect(style) },
+                    Modifier.fillMaxWidth().clickable { previewStyle = style },
                     shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(
                         containerColor = if (selected == style) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
@@ -602,10 +604,87 @@ private fun StylesScreen(selected: String, onSelect: (String) -> Unit) {
                         androidx.compose.material3.Icon(Icons.Rounded.Palette, null)
                         Spacer(Modifier.width(12.dp))
                         Text(style, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                        if (selected == style) Text("Selected", color = MaterialTheme.colorScheme.primary)
+                        Text(if (selected == style) "Applied" else "Preview", color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
+        }
+    }
+
+    previewStyle?.let { style ->
+        AlertDialog(
+            onDismissRequest = { previewStyle = null },
+            title = { Text("$style preview") },
+            text = { LockStylePreview(style) },
+            confirmButton = {
+                TextButton(onClick = {
+                    onSelect(style)
+                    previewStyle = null
+                }) { Text(if (selected == style) "Keep style" else "Apply style") }
+            },
+            dismissButton = {
+                TextButton(onClick = { previewStyle = null }) { Text("Close") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun LockStylePreview(style: String) {
+    val background = when (style) {
+        "AMOLED Black" -> Color.Black
+        "Soft Pastel" -> Color(0xFFF2E9F7)
+        "Nature Calm" -> Color(0xFF183C35)
+        "Neon Cyber" -> Color(0xFF090D20)
+        "Gradient Flow" -> Color(0xFF283F82)
+        "Midnight Premium" -> Color(0xFF101A31)
+        "Glass" -> Color(0xFF34445F)
+        else -> Color(0xFF17243B)
+    }
+    val foreground = if (style == "Soft Pastel") Color(0xFF28213A) else Color.White
+    Surface(
+        modifier = Modifier.fillMaxWidth().height(260.dp),
+        color = background,
+        shape = RoundedCornerShape(22.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            androidx.compose.material3.Icon(
+                Icons.Rounded.Security, contentDescription = "ShieldLock preview",
+                tint = foreground, modifier = Modifier.size(34.dp)
+            )
+            Spacer(Modifier.height(8.dp))
+            Text("ShieldLock", color = foreground, fontWeight = FontWeight.Bold)
+            Text("Unlock to continue", color = foreground.copy(alpha = 0.8f))
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                repeat(4) { index ->
+                    Surface(
+                        modifier = Modifier.size(12.dp),
+                        shape = CircleShape,
+                        color = if (index == 0) foreground else foreground.copy(alpha = 0.3f)
+                    ) {}
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                repeat(3) { digit ->
+                    Surface(
+                        modifier = Modifier.size(42.dp),
+                        shape = if (style == "Minimal PIN") CircleShape else RoundedCornerShape(12.dp),
+                        color = foreground.copy(alpha = if (style == "Glass") 0.22f else 0.14f)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text((digit + 1).toString(), color = foreground)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text("Sample preview • $style", color = foreground.copy(alpha = 0.72f), style = MaterialTheme.typography.labelSmall)
         }
     }
 }
