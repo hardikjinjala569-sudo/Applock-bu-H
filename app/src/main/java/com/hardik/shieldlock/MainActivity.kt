@@ -253,6 +253,7 @@ private fun ShieldLockRoot(preferences: AppPreferences) {
                         else -> SettingsScreen(
                             settings, permissions,
                             onTheme = { scope.launch { preferences.setTheme(it) } },
+                            onBiometricEnabled = { scope.launch { preferences.setBiometricEnabled(it) } },
                             onUsage = { openUsageSettings(context) },
                             onOverlay = { openOverlaySettings(context) },
                             onVerifyPrimary = { entered ->
@@ -1082,6 +1083,7 @@ private fun SettingsScreen(
     settings: AppSettings,
     permissions: PermissionSnapshot,
     onTheme: (String) -> Unit,
+    onBiometricEnabled: (Boolean) -> Unit,
     onUsage: () -> Unit,
     onOverlay: () -> Unit,
     onVerifyPrimary: suspend (String) -> Boolean,
@@ -1092,6 +1094,17 @@ private fun SettingsScreen(
     Column(Modifier.fillMaxSize().padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text("Appearance", fontWeight = FontWeight.SemiBold)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f)) {
+                Text("Biometric unlock", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Allow Android's strong biometric prompt as an optional unlock method.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(checked = settings.biometricEnabled, onCheckedChange = onBiometricEnabled)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("System", "Light", "Dark", "AMOLED").forEach {
                 FilterChip(selected = settings.theme == it, onClick = { onTheme(it) }, label = { Text(it) })
