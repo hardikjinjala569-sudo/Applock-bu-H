@@ -1,0 +1,220 @@
+package com.hardik.shieldlock.monitoring
+
+import android.app.AppOpsManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.os.Process
+import android.provider.Settings
+import com.hardik.shieldlock.MainActivity
+import com.hardik.shieldlock.data.AppPreferences
+import com.hardik.shieldlock.data.AppSettings
+import com.hardik.shieldlock.security.CredentialRecord
+import com.hardik.shieldlock.security.CredentialSecurity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+class UsageMonitorService : Service() {
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private lateinit var preferences: AppPreferences
+    private lateinit var overlay: LockOverlayController
+    private var lastTopPackage: String? = null
+    private var unlockedPackage: String? = null
+    private var lastEventTime = 0L
+    private var initializedEvents = false
+    private var monitorStarted = false
+
+    override fun onCreate() {
+        super.onCreate()
+        preferences = AppPreferences(applicationContext)
+        overlay = LockOverlayController(this)
+        createNotificationChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            serviceScope.launch {
+                preferences.setMonitoring(false)
+                overlay.hide()
+                stopSelf()
+            }
+            return START_NOT_STICKY
+        }
+        try {
+            val notification = buildNotification()
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else startForeground(NOTIFICATION_ID, notification)
+        } catch (_: Exception) {
+            serviceScope.launch {
+                preferences.setMonitoring(false)
+                stopSelf()
+            }
+            return START_NOT_STICKY
+        }
+        if (!monitorStarted) {
+            monitorStarted = true
+            serviceScope.launch {
+                preferences.setMonitoring(true)
+                monitorLoop()
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    private suspend fun monitorLoop() {
+        val usageStats = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+        while (currentCoroutineContext().isActive) {
+            val settings = preferences.settings.first()
+            if (!settings.monitoring) {
+                stopSelf()
+                break
+            }
+            if (!hasUsageAccess() || !Settings.canDrawOverlays(this)) {
+                overlay.hide()
+                delay(2_000)
+                continue
+            }
+
+            val topPackage = readForegroundPackage(usageStats)
+            if (topPackage != unlockedPackage) unlockedPackage = null
+            if (topPackage.isNullOrBlank() || topPackage == packageName) {
+                overlay.hide()
+            } else if (topPackage in settings.protectedPackages) {
+                if (unlockedPackage != topPackage && overlay.showingPackage != topPackage) {
+                    showLock(topPackage, settings)
+                }
+            } else {
+                overlay.hide()
+            }
+            delay(POLL_INTERVAL_MS)
+        }
+    }
+
+    private fun showLock(packageName: String, settings: AppSettings) {
+        val label = runCatching {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(packageName, 0)).toString()
+        }.getOrDefault("Selected app")
+
+        val displayed = overlay.show(
+            packageName = packageName,
+            appLabel = label,
+            settings = settings,
+            verify = { entered ->
+                val current = preferences.settings.first()
+                val now = System.currentTimeMillis()
+                if (current.lockUntilMillis > now) {
+                    AuthAttemptResult(false, current.lockUntilMillis - now)
+                } else {
+                    val record = CredentialRecord(current.credentialType, current.salt, current.verifier)
+                    if (CredentialSecurity.verify(entered, record)) {
+                        preferences.clearFailures()
+                        AuthAttemptResult(true)
+                    } else {
+                        val until = preferences.recordFailure(now)
+                        AuthAttemptResult(false, (until - now).coerceAtLeast(0L))
+                    }
+                }
+            },
+            onUnlock = {
+                unlockedPackage = packageName
+                overlay.hide()
+            }
+        )
+        if (!displayed) {
+            serviceScope.launch { preferences.setMonitoring(false) }
+            stopSelf()
+        }
+    }
+
+    private fun readForegroundPackage(manager: UsageStatsManager): String? {
+        val now = System.currentTimeMillis()
+        val from = if (!initializedEvents) now - INITIAL_LOOKBACK_MS
+            else (lastEventTime - 2_000L).coerceAtLeast(now - 60_000L)
+        val events = runCatching { manager.queryEvents(from, now) }.getOrNull() ?: return lastTopPackage
+        val event = UsageEvents.Event()
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            lastEventTime = maxOf(lastEventTime, event.timeStamp)
+            val resumed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                event.eventType == UsageEvents.Event.ACTIVITY_RESUMED
+            } else event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
+            val paused = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                event.eventType == UsageEvents.Event.ACTIVITY_PAUSED ||
+                    event.eventType == UsageEvents.Event.ACTIVITY_STOPPED
+            } else event.eventType == UsageEvents.Event.MOVE_TO_BACKGROUND
+            when {
+                resumed -> lastTopPackage = event.packageName
+                paused && lastTopPackage == event.packageName -> lastTopPackage = null
+                Build.VERSION.SDK_INT >= 28 &&
+                    event.eventType == UsageEvents.Event.SCREEN_NON_INTERACTIVE -> lastTopPackage = null
+            }
+        }
+        initializedEvents = true
+        return lastTopPackage
+    }
+
+    private fun hasUsageAccess(): Boolean {
+        val appOps = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        return appOps.checkOpNoThrow(
+            AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), packageName
+        ) == AppOpsManager.MODE_ALLOWED
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val channel = NotificationChannel(
+                CHANNEL_ID, "ShieldLock monitoring", NotificationManager.IMPORTANCE_LOW
+            ).apply { description = "Shows when ShieldLock app monitoring is active." }
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+    }
+
+    private fun buildNotification(): Notification {
+        val openIntent = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID)
+            else @Suppress("DEPRECATION") Notification.Builder(this)
+        return builder.setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setContentTitle("ShieldLock is monitoring")
+            .setContentText("Tap to review status or pause monitoring.")
+            .setContentIntent(openIntent)
+            .setOngoing(true)
+            .build()
+    }
+
+    override fun onDestroy() {
+        overlay.hide()
+        serviceScope.launch(Dispatchers.IO) { preferences.setMonitoring(false) }
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        const val ACTION_STOP = "com.hardik.shieldlock.action.STOP_MONITORING"
+        private const val CHANNEL_ID = "shieldlock_monitoring"
+        private const val NOTIFICATION_ID = 4721
+        private const val POLL_INTERVAL_MS = 900L
+        private const val INITIAL_LOOKBACK_MS = 12 * 60 * 60 * 1000L
+    }
+}

@@ -1,0 +1,591 @@
+package com.hardik.shieldlock
+
+import android.Manifest
+import android.app.AppOpsManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Process
+import android.provider.Settings
+import android.widget.ImageView
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Divider
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.hardik.shieldlock.apps.AppCatalog
+import com.hardik.shieldlock.apps.InstalledApp
+import com.hardik.shieldlock.data.AppPreferences
+import com.hardik.shieldlock.data.AppSettings
+import com.hardik.shieldlock.monitoring.UsageMonitorService
+import com.hardik.shieldlock.security.CredentialSecurity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { ShieldLockRoot(AppPreferences(applicationContext)) }
+    }
+}
+
+private data class PermissionSnapshot(
+    val usageAccess: Boolean,
+    val overlay: Boolean,
+    val notifications: Boolean
+) {
+    val ready: Boolean get() = usageAccess && overlay
+
+    companion object {
+        fun read(context: Context): PermissionSnapshot {
+            val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+            val usage = appOps.checkOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName
+            ) == AppOpsManager.MODE_ALLOWED
+            val notifications = Build.VERSION.SDK_INT < 33 ||
+                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            return PermissionSnapshot(usage, Settings.canDrawOverlays(context), notifications)
+        }
+    }
+}
+
+@Composable
+private fun ShieldLockRoot(preferences: AppPreferences) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val settings by preferences.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
+    val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var permissions by remember { mutableStateOf(PermissionSnapshot.read(context)) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var apps by remember { mutableStateOf<List<InstalledApp>>(emptyList()) }
+    var search by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf("All") }
+
+    val notificationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { permissions = PermissionSnapshot.read(context) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) permissions = PermissionSnapshot.read(context)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(tab) {
+        if (tab == 1) {
+            apps = withContext(Dispatchers.IO) {
+                AppCatalog(context.applicationContext).loadLaunchableUserApps()
+            }
+        }
+    }
+
+    val dark = settings.theme == "Dark" || settings.theme == "AMOLED" ||
+        (settings.theme == "System" && isSystemInDarkTheme())
+    val scheme = when {
+        settings.theme == "AMOLED" -> androidx.compose.material3.darkColorScheme(
+            primary = Color(0xFF9ABEFF), background = Color.Black, surface = Color(0xFF080A0F)
+        )
+        dark -> androidx.compose.material3.darkColorScheme(
+            primary = Color(0xFF9ABEFF), secondary = Color(0xFF83D5CB)
+        )
+        else -> androidx.compose.material3.lightColorScheme(
+            primary = Color(0xFF315A9B), secondary = Color(0xFF536D9A),
+            surface = Color(0xFFF8F9FD)
+        )
+    }
+
+    MaterialTheme(colorScheme = scheme) {
+        if (!settings.configured) {
+            SetupScreen { type, credential ->
+                scope.launch { preferences.saveCredential(CredentialSecurity.create(type, credential)) }
+            }
+        } else {
+            Scaffold(
+                contentWindowInsets = WindowInsets.safeDrawing,
+                bottomBar = {
+                    NavigationBar {
+                        val destinations = listOf(
+                            Triple("Home", Icons.Rounded.Security, 0),
+                            Triple("Apps", Icons.Rounded.Apps, 1),
+                            Triple("Style", Icons.Rounded.Palette, 2),
+                            Triple("Settings", Icons.Rounded.Settings, 3)
+                        )
+                        destinations.forEach { (label, icon, index) ->
+                            NavigationBarItem(
+                                selected = tab == index,
+                                onClick = { tab = index },
+                                icon = { androidx.compose.material3.Icon(icon, contentDescription = label) },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                }
+            ) { padding ->
+                Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)) {
+                    when (tab) {
+                        0 -> HomeScreen(
+                            settings, permissions,
+                            onStart = {
+                                when {
+                                    !permissions.usageAccess -> openUsageSettings(context)
+                                    !permissions.overlay -> openOverlaySettings(context)
+                                    Build.VERSION.SDK_INT >= 33 && !permissions.notifications ->
+                                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    else -> scope.launch {
+                                        preferences.setMonitoring(true)
+                                        ContextCompat.startForegroundService(
+                                            context, Intent(context, UsageMonitorService::class.java)
+                                        )
+                                    }
+                                }
+                            },
+                            onPause = {
+                                context.stopService(Intent(context, UsageMonitorService::class.java))
+                                scope.launch { preferences.setMonitoring(false) }
+                            },
+                            onUsage = { openUsageSettings(context) },
+                            onOverlay = { openOverlaySettings(context) }
+                        )
+                        1 -> AppsScreen(
+                            apps, settings.protectedPackages, search, filter,
+                            onSearch = { search = it },
+                            onFilter = { filter = it },
+                            onToggle = { app, enabled ->
+                                scope.launch { preferences.setProtected(app.packageName, enabled) }
+                            }
+                        )
+                        2 -> StylesScreen(settings.lockStyle) {
+                            scope.launch { preferences.setLockStyle(it) }
+                        }
+                        else -> SettingsScreen(
+                            settings, permissions,
+                            onTheme = { scope.launch { preferences.setTheme(it) } },
+                            onUsage = { openUsageSettings(context) },
+                            onOverlay = { openOverlaySettings(context) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SetupScreen(onFinish: (String, String) -> Unit) {
+    var type by rememberSaveable { mutableStateOf("pin") }
+    var first by rememberSaveable { mutableStateOf("") }
+    var second by rememberSaveable { mutableStateOf("") }
+    val valid = when (type) {
+        "pin" -> first.length in 4..8 && first.all(Char::isDigit)
+        "password" -> first.length >= 6
+        else -> first.length >= 4 && first.toSet().size >= 4
+    }
+    val matches = first == second && second.isNotEmpty()
+
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 28.dp),
+        verticalArrangement = Arrangement.Center
+    ) {
+        Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(22.dp)) {
+            androidx.compose.material3.Icon(
+                Icons.Rounded.Security, null,
+                modifier = Modifier.padding(18.dp).size(42.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+        }
+        Spacer(Modifier.height(20.dp))
+        Text("Welcome to ShieldLock", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Choose apps to cover with your own lock surface. Android permissions are required; protection is best-effort, not system-level.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(22.dp))
+        Text("1. Choose your unlock method", fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("pin" to "PIN", "password" to "Password", "pattern" to "Pattern").forEach { (value, label) ->
+                FilterChip(selected = type == value, onClick = {
+                    type = value
+                    first = ""
+                    second = ""
+                }, label = { Text(label) })
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("2. Create your credential", fontWeight = FontWeight.SemiBold)
+        if (type == "pattern") {
+            PatternPad(first) { first = it }
+            TextButton(onClick = { first = "" }) { Text("Clear first pattern") }
+            Text("3. Enter it again to confirm", fontWeight = FontWeight.SemiBold)
+            PatternPad(second) { second = it }
+            TextButton(onClick = { second = "" }) { Text("Clear confirmation") }
+        } else {
+            OutlinedTextField(
+                value = first,
+                onValueChange = { first = if (type == "pin") it.filter(Char::isDigit).take(8) else it.take(64) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(if (type == "pin") "4–8 digit PIN" else "Password (6+ characters)") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = if (type == "pin") KeyboardType.NumberPassword else KeyboardType.Password
+                )
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = second,
+                onValueChange = { second = if (type == "pin") it.filter(Char::isDigit).take(8) else it.take(64) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Confirm credential") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation()
+            )
+        }
+        Spacer(Modifier.height(18.dp))
+        Button(onClick = { onFinish(type, first) }, enabled = valid && matches, modifier = Modifier.fillMaxWidth()) {
+            Text("Create ShieldLock")
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "Your credential becomes a salted verifier and is not stored as plain text.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun PatternPad(value: String, onChange: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        repeat(3) { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                repeat(3) { column ->
+                    val node = (row * 3 + column + 1).toString()
+                    val selected = node in value
+                    Surface(
+                        Modifier.weight(1f).height(48.dp).clickable {
+                            if (!selected && value.length < 9) onChange(value + node)
+                        },
+                        shape = CircleShape,
+                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Box(contentAlignment = Alignment.Center) { Text(node, fontWeight = FontWeight.Bold) }
+                    }
+                }
+            }
+        }
+        Text("Selected nodes: ${value.length} / 9", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun HomeScreen(
+    settings: AppSettings,
+    permissions: PermissionSnapshot,
+    onStart: () -> Unit,
+    onPause: () -> Unit,
+    onUsage: () -> Unit,
+    onOverlay: () -> Unit
+) {
+    val status = when {
+        !permissions.ready -> "Needs setup"
+        !settings.monitoring -> "Paused"
+        else -> "Monitoring active"
+    }
+    Column(Modifier.fillMaxSize().padding(top = 22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text("ShieldLock", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text("Your app privacy dashboard", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+            shape = RoundedCornerShape(28.dp)
+        ) {
+            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Icon(
+                        Icons.Rounded.Security, null, tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(32.dp)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(status, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("${settings.protectedPackages.size} apps selected", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                Text(
+                    if (permissions.ready && settings.monitoring)
+                        "ShieldLock is checking foreground app usage. Device restrictions can affect reliability."
+                    else "Grant both special-access permissions before starting monitoring.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Button(onClick = if (settings.monitoring) onPause else onStart, modifier = Modifier.fillMaxWidth()) {
+                    androidx.compose.material3.Icon(
+                        if (settings.monitoring) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = null
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (settings.monitoring) "Pause monitoring" else "Start monitoring")
+                }
+            }
+        }
+        Text("Permission checklist", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        PermissionRow("Usage Access", permissions.usageAccess, "Detects which app is in the foreground", onUsage)
+        PermissionRow("Display over other apps", permissions.overlay, "Shows ShieldLock's own lock surface", onOverlay)
+        PermissionRow("Notifications", permissions.notifications, "Ongoing monitoring status (Android 13+)", onStart)
+        Card(shape = RoundedCornerShape(20.dp)) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
+                androidx.compose.material3.Icon(Icons.Rounded.Warning, null, tint = MaterialTheme.colorScheme.tertiary)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    "Best-effort protection only. Settings, force-stop, uninstall, reboot and OEM battery controls can bypass or interrupt an ordinary app locker.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionRow(title: String, granted: Boolean, detail: String, onClick: () -> Unit) {
+    Card(shape = RoundedCornerShape(18.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onClick).padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            androidx.compose.material3.Icon(
+                if (granted) Icons.Rounded.CheckCircle else Icons.Rounded.Warning,
+                null,
+                tint = if (granted) Color(0xFF2E8B69) else MaterialTheme.colorScheme.tertiary
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.SemiBold)
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(if (granted) "Ready" else "Open", style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable
+private fun AppsScreen(
+    apps: List<InstalledApp>,
+    protected: Set<String>,
+    search: String,
+    filter: String,
+    onSearch: (String) -> Unit,
+    onFilter: (String) -> Unit,
+    onToggle: (InstalledApp, Boolean) -> Unit
+) {
+    val visible = apps.filter { app ->
+        app.label.contains(search, ignoreCase = true) &&
+            when (filter) {
+                "Protected" -> app.packageName in protected
+                "Not protected" -> app.packageName !in protected
+                else -> true
+            }
+    }
+    Column(Modifier.fillMaxSize().padding(top = 18.dp)) {
+        Text("Choose apps", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text("Only launcher-visible user apps are listed.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = search,
+            onValueChange = onSearch,
+            modifier = Modifier.fillMaxWidth(),
+            leadingIcon = { androidx.compose.material3.Icon(Icons.Rounded.Search, null) },
+            label = { Text("Search installed apps") },
+            singleLine = true
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("All", "Protected", "Not protected").forEach {
+                FilterChip(selected = filter == it, onClick = { onFilter(it) }, label = { Text(it) })
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        if (apps.isEmpty()) {
+            Text("No eligible launcher apps were found.", modifier = Modifier.padding(16.dp))
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(visible, key = { it.packageName }) { app ->
+                    Card(shape = RoundedCornerShape(16.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AndroidView(
+                                factory = { ImageView(it).apply {
+                                    setImageDrawable(app.icon)
+                                    scaleType = ImageView.ScaleType.CENTER_INSIDE
+                                } },
+                                modifier = Modifier.size(40.dp)
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(app.label, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    app.packageName, style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = app.packageName in protected,
+                                onCheckedChange = { onToggle(app, it) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StylesScreen(selected: String, onSelect: (String) -> Unit) {
+    val styles = listOf(
+        "Classic PIN", "Minimal PIN", "Glass", "AMOLED Black", "Gradient Flow",
+        "Neon Cyber", "Material Clean", "Soft Pastel", "Midnight Premium", "Nature Calm", "Pattern Focus"
+    )
+    Column(Modifier.fillMaxSize().padding(top = 18.dp)) {
+        Text("Lock style", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text("Choose an original lock-surface theme.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(12.dp))
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(styles) { style ->
+                Card(
+                    Modifier.fillMaxWidth().clickable { onSelect(style) },
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (selected == style) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+                    )
+                ) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.Icon(Icons.Rounded.Palette, null)
+                        Spacer(Modifier.width(12.dp))
+                        Text(style, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                        if (selected == style) Text("Selected", color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen(
+    settings: AppSettings,
+    permissions: PermissionSnapshot,
+    onTheme: (String) -> Unit,
+    onUsage: () -> Unit,
+    onOverlay: () -> Unit
+) {
+    Column(Modifier.fillMaxSize().padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text("Appearance", fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("System", "Light", "Dark", "AMOLED").forEach {
+                FilterChip(selected = settings.theme == it, onClick = { onTheme(it) }, label = { Text(it) })
+            }
+        }
+        Divider()
+        Text("Permission diagnostics", fontWeight = FontWeight.SemiBold)
+        PermissionRow("Usage Access", permissions.usageAccess, "Required for foreground detection", onUsage)
+        PermissionRow("Overlay access", permissions.overlay, "Required for the lock surface", onOverlay)
+        Text("Monitoring: ${if (settings.monitoring) "On" else "Off"}")
+        Text("Selected apps: ${settings.protectedPackages.size}")
+        Divider()
+        Text("Privacy", fontWeight = FontWeight.SemiBold)
+        Text(
+            "ShieldLock has no account, server, ads or analytics. The protected-app list and credential verifier stay on this device. Android may still restrict monitoring or overlays.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text("Version 1.0.0 • Personal-use build", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+private fun openUsageSettings(context: Context) {
+    runCatching {
+        context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+}
+
+private fun openOverlaySettings(context: Context) {
+    runCatching {
+        context.startActivity(
+            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+}
