@@ -192,11 +192,6 @@ class UsageMonitorService : Service() {
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val pauseIntent = PendingIntent.getService(
-            this, 1,
-            Intent(this, UsageMonitorService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
         @Suppress("DEPRECATION")
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID)
             else Notification.Builder(this)
@@ -204,7 +199,6 @@ class UsageMonitorService : Service() {
             .setContentTitle("ShieldLock is monitoring")
             .setContentText("Tap to review status or pause monitoring.")
             .setContentIntent(openIntent)
-            .addAction(android.R.drawable.ic_media_pause, "Pause", pauseIntent)
             .setOngoing(true)
             .build()
     }
