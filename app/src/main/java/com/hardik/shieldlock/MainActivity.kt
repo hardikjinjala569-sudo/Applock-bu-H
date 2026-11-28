@@ -1,7 +1,9 @@
 package com.hardik.shieldlock
 
 import android.Manifest
+import android.app.ActivityOptions
 import android.app.AppOpsManager
+import android.graphics.Rect
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -10,6 +12,7 @@ import android.os.Bundle
 import android.os.Process
 import android.provider.Settings
 import android.widget.ImageView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -38,6 +41,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -49,6 +53,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Divider
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -134,6 +143,7 @@ private fun ShieldLockRoot(preferences: AppPreferences) {
     var apps by remember { mutableStateOf<List<InstalledApp>>(emptyList()) }
     var search by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf("All") }
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -145,7 +155,7 @@ private fun ShieldLockRoot(preferences: AppPreferences) {
                 permissions = PermissionSnapshot.read(context)
                 // Refresh the launcher catalog after returning from Settings or another app.
                 // This also picks up apps installed or removed while ShieldLock was paused.
-                if (tab == 1) {
+                if (tab == 1 || tab == 3) {
                     scope.launch {
                         apps = withContext(Dispatchers.IO) {
                             AppCatalog(context.applicationContext).loadLaunchableUserApps()
@@ -159,7 +169,7 @@ private fun ShieldLockRoot(preferences: AppPreferences) {
     }
 
     LaunchedEffect(tab) {
-        if (tab == 1) {
+        if (tab == 1 || tab == 3) {
             apps = withContext(Dispatchers.IO) {
                 AppCatalog(context.applicationContext).loadLaunchableUserApps()
             }
@@ -193,6 +203,42 @@ private fun ShieldLockRoot(preferences: AppPreferences) {
                 }
             }
         } else {
+            ModalNavigationDrawer(
+                drawerState = drawerState,
+                gesturesEnabled = true,
+                drawerContent = {
+                    ModalDrawerSheet {
+                        Text(
+                            "ShieldLock",
+                            modifier = Modifier.padding(20.dp),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Divider()
+                        val destinations = listOf(
+                            Triple("Home", Icons.Rounded.Security, 0),
+                            Triple("Apps", Icons.Rounded.Apps, 1),
+                            Triple("Style", Icons.Rounded.Palette, 2),
+                            Triple("Tools", Icons.Rounded.Apps, 3),
+                            Triple("Settings", Icons.Rounded.Settings, 4)
+                        )
+                        destinations.forEach { (label, icon, index) ->
+                            NavigationDrawerItem(
+                                label = { Text(label) },
+                                selected = tab == index,
+                                onClick = {
+                                    tab = index
+                                    scope.launch { drawerState.close() }
+                                },
+                                icon = {
+                                    androidx.compose.material3.Icon(icon, contentDescription = label)
+                                },
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            )
+                        }
+                    }
+                }
+            ) {
             Scaffold(
                 contentWindowInsets = WindowInsets.safeDrawing,
                 bottomBar = {
@@ -201,7 +247,8 @@ private fun ShieldLockRoot(preferences: AppPreferences) {
                             Triple("Home", Icons.Rounded.Security, 0),
                             Triple("Apps", Icons.Rounded.Apps, 1),
                             Triple("Style", Icons.Rounded.Palette, 2),
-                            Triple("Settings", Icons.Rounded.Settings, 3)
+                            Triple("Tools", Icons.Rounded.Apps, 3),
+                            Triple("Settings", Icons.Rounded.Settings, 4)
                         )
                         destinations.forEach { (label, icon, index) ->
                             NavigationBarItem(
@@ -215,6 +262,16 @@ private fun ShieldLockRoot(preferences: AppPreferences) {
                 }
             ) { padding ->
                 Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(onClick = { scope.launch { drawerState.open() } }) {
+                            androidx.compose.material3.Icon(Icons.Rounded.Menu, contentDescription = "Open sidebar")
+                            Spacer(Modifier.width(6.dp))
+                            Text("Sidebar")
+                        }
+                    }
                     when (tab) {
                         0 -> HomeScreen(
                             settings, permissions,
@@ -250,6 +307,12 @@ private fun ShieldLockRoot(preferences: AppPreferences) {
                         2 -> StylesScreen(settings.lockStyle) {
                             scope.launch { preferences.setLockStyle(it) }
                         }
+                        3 -> MultitaskingScreen(
+                            apps = apps,
+                            onOpenSidebar = { scope.launch { drawerState.open() } },
+                            onSplitScreen = { launchAppInSplitScreen(context, it.packageName) },
+                            onFloatingWindow = { launchAppInFloatingWindow(context, it.packageName) }
+                        )
                         else -> SettingsScreen(
                             settings, permissions,
                             onTheme = { scope.launch { preferences.setTheme(it) } },
@@ -304,6 +367,7 @@ private fun ShieldLockRoot(preferences: AppPreferences) {
                         )
                     }
                 }
+            }
             }
         }
     }
@@ -577,6 +641,155 @@ private fun AppsScreen(
             }
         }
     }
+}
+
+
+
+@Composable
+private fun MultitaskingScreen(
+    apps: List<InstalledApp>,
+    onOpenSidebar: () -> Unit,
+    onSplitScreen: (InstalledApp) -> Unit,
+    onFloatingWindow: (InstalledApp) -> Unit
+) {
+    var search by rememberSaveable { mutableStateOf("") }
+    val visibleApps = apps.filter { it.label.contains(search, ignoreCase = true) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(top = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Text("Multitasking", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(
+                "Quickly open apps using Android's window features.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        item {
+            Card(shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Slide Bar / Sidebar", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Open the ShieldLock side panel to jump to Home, Apps, Style, Tools or Settings. You can also swipe inward from the left edge.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(onClick = onOpenSidebar, modifier = Modifier.fillMaxWidth()) {
+                        Text("Open Sidebar")
+                    }
+                }
+            }
+        }
+        item {
+            Card(shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Split Screen", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Choose an app below to request an adjacent window. Android only honours this request when the device and current task support split-screen; otherwise the app may open full screen.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        item {
+            Card(shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Floating Window", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "ShieldLock requests a smaller launch area. This works only on devices/window modes that allow freeform windows. If it opens full screen, use Recents and look for your phone's Floating window or Pop-up view option.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        item {
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Search apps") },
+                singleLine = true
+            )
+            Text("Choose an app", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        }
+        if (visibleApps.isEmpty()) {
+            item {
+                Text(
+                    if (apps.isEmpty()) "No launcher apps found." else "No apps match your search.",
+                    modifier = Modifier.padding(12.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            items(visibleApps, key = { it.packageName }) { app ->
+                Card(shape = RoundedCornerShape(16.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            AndroidView(
+                                factory = { ImageView(it).apply {
+                                    setImageDrawable(app.icon)
+                                    scaleType = ImageView.ScaleType.CENTER_INSIDE
+                                } },
+                                modifier = Modifier.size(38.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(app.label, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            TextButton(
+                                onClick = { onSplitScreen(app) },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Split Screen") }
+                            TextButton(
+                                onClick = { onFloatingWindow(app) },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Floating") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun launchAppInSplitScreen(context: Context, packageName: String) {
+    val intent = context.packageManager.getLaunchIntentForPackage(packageName)
+    if (intent == null) {
+        Toast.makeText(context, "This app cannot be launched.", Toast.LENGTH_SHORT).show()
+        return
+    }
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+    runCatching { context.startActivity(intent) }
+        .onFailure {
+            Toast.makeText(context, "Android could not open this app in split-screen.", Toast.LENGTH_LONG).show()
+        }
+}
+
+private fun launchAppInFloatingWindow(context: Context, packageName: String) {
+    val intent = context.packageManager.getLaunchIntentForPackage(packageName)
+    if (intent == null) {
+        Toast.makeText(context, "This app cannot be launched.", Toast.LENGTH_SHORT).show()
+        return
+    }
+    val metrics = context.resources.displayMetrics
+    val bounds = Rect(
+        metrics.widthPixels / 8,
+        metrics.heightPixels / 6,
+        metrics.widthPixels * 7 / 8,
+        metrics.heightPixels * 5 / 6
+    )
+    val options = ActivityOptions.makeBasic().setLaunchBounds(bounds)
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent, options.toBundle()) }
+        .onFailure {
+            Toast.makeText(context, "The device did not allow a floating-window launch.", Toast.LENGTH_LONG).show()
+        }
 }
 
 @Composable
